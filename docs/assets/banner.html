@@ -7,7 +7,9 @@
       --default-background-color=00000000 --window-size=1280,440 \
       --screenshot=banner-encoder.png "file://$PWD/banner.html#encoder"
 
-  Variants: #root, #encoder, #flutter.
+  Variants: #root, #encoder, #flutter. #social is GitHub's social
+  preview: --window-size=1280,640 at scale 1, opaque, uploaded by hand in
+  the repository's settings.
 -->
 <html>
 <head>
@@ -89,6 +91,14 @@
   .playhead { position: absolute; top: -6px; width: 2px; height: 38px; background: #ff8a3d; border-radius: 2px; }
   .playhead::before { content: ""; position: absolute; left: -5px; top: -8px; border: 6px solid transparent;
                       border-top-color: #ff8a3d; }
+  /* GitHub social preview: 1280x640, square corners, opaque. */
+  .social, .social body { height: 640px; }
+  .social .card { border-radius: 0; }
+  .social .text { left: 80px; }
+  .social .stack { top: 150px; }
+  .social .timeline { bottom: 150px; }
+  .url { position: absolute; left: 80px; bottom: 48px; font: 500 16px/1 ui-monospace, "SF Mono", Menlo, monospace;
+         color: #6f7484; }
 </style>
 </head>
 <body>
@@ -137,7 +147,13 @@
       out: ['MP4', '1080×1920'],
     },
   };
-  const v = variants[location.hash.slice(1)] ?? variants.encoder;
+  const social = location.hash === '#social';
+  if (social) {
+    document.documentElement.classList.add('social');
+    document.querySelector('.card').insertAdjacentHTML('beforeend',
+      '<div class="url">github.com/dariowskii/flutter_video_encoder_plus</div>');
+  }
+  const v = variants[social ? 'root' : location.hash.slice(1)] ?? variants.encoder;
 
   const colours = ['#ff5a5f', '#ffb020', '#3ddc84', '#4d7cff'];
   const times = ['0.0s', '1.2s', '2.0s', '3.4s'];
