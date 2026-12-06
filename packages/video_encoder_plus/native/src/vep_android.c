@@ -88,6 +88,11 @@ struct vep_encoder {
   EGLContext context;
   EGLSurface surface;
   GLuint program, texture;
+  // Picture size in the file: the config's, or padded up to 16 when the
+  // encoder refused it. quad maps the frame 1:1 to the top-left corner;
+  // the texture's clamp repeats its edge into the padding.
+  int32_t out_width, out_height;
+  GLfloat quad[16];
 
   // Slots: frame memory handed from the caller to the worker.
   uint8_t** slots;
@@ -142,13 +147,19 @@ static const char* kFragment =
     "void main() { gl_FragColor = texture2D(frame, uv); }\n";
 
 // x, y, u, v. Row 0 of the RGBA frame is the top of the picture, so the
-// top of the screen samples v = 0.
-static const GLfloat kQuad[] = {
-    -1.f, -1.f, 0.f, 1.f,  //
-    1.f,  -1.f, 1.f, 1.f,  //
-    -1.f, 1.f,  0.f, 0.f,  //
-    1.f,  1.f,  1.f, 0.f,  //
-};
+// top of the screen samples v = 0. With padding, u and v run past 1 and
+// the texture's clamp repeats the frame's last column and row.
+static void set_quad(vep_encoder* e) {
+  GLfloat u = (GLfloat)e->out_width / (GLfloat)e->config.width;
+  GLfloat v = (GLfloat)e->out_height / (GLfloat)e->config.height;
+  const GLfloat quad[16] = {
+      -1.f, -1.f, 0.f, v,    //
+      1.f,  -1.f, u,   v,    //
+      -1.f, 1.f,  0.f, 0.f,  //
+      1.f,  1.f,  u,   0.f,  //
+  };
+  memcpy(e->quad, quad, sizeof(quad));
+}
 
 static GLuint compile(GLenum type, const char* source) {
   GLuint shader = glCreateShader(type);
@@ -206,9 +217,10 @@ static bool egl_setup(vep_encoder* e) {
   if (!linked) return false;
   glUseProgram(e->program);
   glUniform1i(glGetUniformLocation(e->program, "frame"), 0);
-  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), kQuad);
+  set_quad(e);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), e->quad);
   glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat),
-                        kQuad + 2);
+                        e->quad + 2);
   glEnableVertexAttribArray(0);
   glEnableVertexAttribArray(1);
 
@@ -222,7 +234,7 @@ static bool egl_setup(vep_encoder* e) {
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, e->config.width, e->config.height,
                0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-  glViewport(0, 0, e->config.width, e->config.height);
+  glViewport(0, 0, e->out_width, e->out_height);
   return glGetError() == GL_NO_ERROR;
 }
 
@@ -323,10 +335,53 @@ static void release_media(vep_encoder* e, bool stop_muxer) {
   }
 }
 
+// Creates the codec configured for width x height, or NULL if refused.
+static AMediaCodec* create_codec(const vep_config* c, const char* mime,
+                                 int32_t profile, int32_t width,
+                                 int32_t height) {
+  AMediaCodec* codec = AMediaCodec_createEncoderByType(mime);
+  if (codec == NULL) return NULL;
+  AMediaFormat* format = AMediaFormat_new();
+  AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
+  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, width);
+  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, height);
+  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_COLOR_FORMAT,
+                        0x7F000789);  // COLOR_FormatSurface
+  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_BIT_RATE, (int32_t)c->bitrate);
+  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_FRAME_RATE, c->frame_rate);
+  AMediaFormat_setFloat(format, AMEDIAFORMAT_KEY_I_FRAME_INTERVAL,
+                        c->keyframe_interval_ms / 1000.0f);
+  AMediaFormat_setInt32(format, "bitrate-mode", 1);  // VBR
+  AMediaFormat_setInt32(format, "profile", profile);
+  // BT.709 / BT.601 (NTSC), limited range, SDR video transfer.
+  AMediaFormat_setInt32(format, "color-standard",
+                        c->color == VEP_COLOR_BT601 ? 4 : 1);
+  AMediaFormat_setInt32(format, "color-range", 2);
+  AMediaFormat_setInt32(format, "color-transfer", 3);
+  media_status_t status = AMediaCodec_configure(
+      codec, format, NULL, NULL, AMEDIACODEC_CONFIGURE_FLAG_ENCODE);
+  AMediaFormat_delete(format);
+  if (status != AMEDIA_OK) {
+    AMediaCodec_delete(codec);
+    return NULL;
+  }
+  return codec;
+}
+
+static int32_t align16(int32_t value) { return (value + 15) & ~15; }
+
 static int32_t configure(vep_encoder* e) {
   const vep_config* c = &e->config;
   if (c->container != VEP_CONTAINER_MP4) {
     set_error(e, "Android writes MP4 only");
+    return VEP_E_UNSUPPORTED;
+  }
+  if (c->alpha) {
+    set_error(e, "video with alpha is Apple only");
+    return VEP_E_UNSUPPORTED;
+  }
+  if (c->audio_sample_rate > 0) {  // TODO(audio)
+    set_error(e, "audio is not supported yet");
     return VEP_E_UNSUPPORTED;
   }
   const char* mime = c->codec == VEP_CODEC_HEVC ? "video/hevc" : "video/avc";
@@ -343,33 +398,22 @@ static int32_t configure(vep_encoder* e) {
                                                  : 8;  // AVCProfileHigh
   }
 
-  e->codec = AMediaCodec_createEncoderByType(mime);
-  if (e->codec == NULL) {
-    set_error(e, "no encoder for this codec");
-    return VEP_E_UNSUPPORTED;
+  // Some encoders refuse sizes that are not multiples of 16: then pad
+  // the picture up to 16 (never scale it), and report the real size.
+  e->out_width = c->width;
+  e->out_height = c->height;
+  if (!(c->flags & VEP_FLAG_FORCE_ALIGN)) {
+    e->codec = create_codec(c, mime, profile, c->width, c->height);
   }
-  AMediaFormat* format = AMediaFormat_new();
-  AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
-  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, c->width);
-  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, c->height);
-  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_COLOR_FORMAT,
-                        0x7F000789);  // COLOR_FormatSurface
-  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_BIT_RATE, (int32_t)c->bitrate);
-  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_FRAME_RATE, c->frame_rate);
-  AMediaFormat_setFloat(format, AMEDIAFORMAT_KEY_I_FRAME_INTERVAL,
-                        c->keyframe_interval_ms / 1000.0f);
-  AMediaFormat_setInt32(format, "bitrate-mode", 1);  // VBR
-  AMediaFormat_setInt32(format, "profile", profile);
-  // BT.709 / BT.601 (NTSC), limited range, SDR video transfer.
-  AMediaFormat_setInt32(format, "color-standard",
-                        c->color == VEP_COLOR_BT601 ? 4 : 1);
-  AMediaFormat_setInt32(format, "color-range", 2);
-  AMediaFormat_setInt32(format, "color-transfer", 3);
-  media_status_t status = AMediaCodec_configure(
-      e->codec, format, NULL, NULL, AMEDIACODEC_CONFIGURE_FLAG_ENCODE);
-  AMediaFormat_delete(format);
-  if (status != AMEDIA_OK) {
-    set_error(e, "the encoder refused these settings (size, profile)");
+  if (e->codec == NULL &&
+      (align16(c->width) != c->width || align16(c->height) != c->height ||
+       (c->flags & VEP_FLAG_FORCE_ALIGN))) {
+    e->out_width = align16(c->width);
+    e->out_height = align16(c->height);
+    e->codec = create_codec(c, mime, profile, e->out_width, e->out_height);
+  }
+  if (e->codec == NULL) {
+    set_error(e, "the encoder refused these settings (codec, size, profile)");
     return VEP_E_UNSUPPORTED;
   }
   if (__builtin_available(android 26, *)) {
@@ -560,12 +604,16 @@ static void push(vep_encoder* e, job item) {
 // ---- C ABI ------------------------------------------------------------------
 
 vep_encoder* vep_encoder_open(const char* path, const vep_config* config,
-                              int64_t user, vep_callback callback,
-                              int32_t* out_code) {
+                              const char* audio_path, int64_t user,
+                              vep_callback callback, int32_t* out_code) {
   int32_t code = vep_check_config(config);
   if (code == VEP_OK && (path == NULL || callback == NULL)) {
     code = VEP_E_ARGUMENT;
   }
+  if (code == VEP_OK && audio_path != NULL && config->audio_sample_rate > 0) {
+    code = VEP_E_ARGUMENT;  // one audio source
+  }
+  if (code == VEP_OK && audio_path != NULL) code = VEP_E_UNSUPPORTED;  // TODO(audio)
   if (code != VEP_OK) {
     if (out_code != NULL) *out_code = code;
     return NULL;
@@ -638,6 +686,20 @@ int32_t vep_encoder_append(vep_encoder* e, const uint8_t* rgba, int64_t pts) {
   e->has_queued = true;
   push(e, (job){.type = JOB_FRAME, .slot = slot, .pts = pts});
   return VEP_OK;
+}
+
+void vep_encoder_output_size(vep_encoder* e, int32_t* width,
+                             int32_t* height) {
+  if (width != NULL) *width = e != NULL ? e->out_width : 0;
+  if (height != NULL) *height = e != NULL ? e->out_height : 0;
+}
+
+int32_t vep_encoder_append_audio(vep_encoder* e, const int16_t* pcm,
+                                 int32_t frames) {
+  (void)pcm;
+  (void)frames;
+  if (e == NULL) return VEP_E_ARGUMENT;
+  return VEP_E_UNSUPPORTED;  // TODO(audio)
 }
 
 int32_t vep_encoder_free_slots(vep_encoder* e) {

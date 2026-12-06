@@ -9,7 +9,10 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 /// C ABI version these bindings match.
-const vepAbiVersion = 2;
+const vepAbiVersion = 3;
+
+// Flags (tests only).
+const vepFlagForceAlign = 1;
 
 // Result codes.
 const vepOk = 0;
@@ -49,6 +52,16 @@ final class VepConfig extends Struct {
   external int timescale;
   @Int32()
   external int slots;
+  @Int32()
+  external int alpha;
+  @Int32()
+  external int flags;
+  @Int32()
+  external int audio_sample_rate;
+  @Int32()
+  external int audio_channels;
+  @Int64()
+  external int audio_bitrate;
 }
 
 final class VepEncoder extends Opaque;
@@ -57,6 +70,9 @@ typedef VepCallback = Void Function(Int64, Int32, Int32, Int64);
 
 @Native<Int32 Function()>(isLeaf: true)
 external int vep_abi_version();
+
+@Native<Int32 Function()>(isLeaf: true)
+external int vep_config_size();
 
 @Native<Pointer<Utf8> Function()>(isLeaf: true)
 external Pointer<Utf8> vep_backend();
@@ -68,6 +84,7 @@ external int vep_h264_probe(int width, int height);
   Pointer<VepEncoder> Function(
     Pointer<Utf8>,
     Pointer<VepConfig>,
+    Pointer<Utf8>,
     Int64,
     Pointer<NativeFunction<VepCallback>>,
     Pointer<Int32>,
@@ -76,6 +93,7 @@ external int vep_h264_probe(int width, int height);
 external Pointer<VepEncoder> vep_encoder_open(
   Pointer<Utf8> path,
   Pointer<VepConfig> config,
+  Pointer<Utf8> audioPath,
   int user,
   Pointer<NativeFunction<VepCallback>> callback,
   Pointer<Int32> outCode,
@@ -88,6 +106,24 @@ external int vep_encoder_append(
   Pointer<VepEncoder> encoder,
   Pointer<Uint8> rgba,
   int pts,
+);
+
+@Native<Void Function(Pointer<VepEncoder>, Pointer<Int32>, Pointer<Int32>)>(
+  isLeaf: true,
+)
+external void vep_encoder_output_size(
+  Pointer<VepEncoder> encoder,
+  Pointer<Int32> width,
+  Pointer<Int32> height,
+);
+
+@Native<Int32 Function(Pointer<VepEncoder>, Pointer<Int16>, Int32)>(
+  isLeaf: true,
+)
+external int vep_encoder_append_audio(
+  Pointer<VepEncoder> encoder,
+  Pointer<Int16> pcm,
+  int frames,
 );
 
 @Native<Int32 Function(Pointer<VepEncoder>)>(isLeaf: true)

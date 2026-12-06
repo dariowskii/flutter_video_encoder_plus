@@ -221,9 +221,14 @@ static NSDictionary* color_properties(int32_t color) {
 static int32_t output_settings(const vep_config* c, NSDictionary** out) {
   NSString* codec;
   NSString* profile;
+  // Alpha: HEVC with alpha, which only QuickTime files carry.
+  if (c->alpha && (c->codec != VEP_CODEC_HEVC ||
+                   c->container != VEP_CONTAINER_MOV)) {
+    return VEP_E_UNSUPPORTED;
+  }
   if (c->codec == VEP_CODEC_HEVC) {
     if (c->profile == VEP_PROFILE_BASELINE) return VEP_E_UNSUPPORTED;
-    codec = AVVideoCodecTypeHEVC;
+    codec = c->alpha ? AVVideoCodecTypeHEVCWithAlpha : AVVideoCodecTypeHEVC;
     profile = (__bridge NSString*)kVTProfileLevel_HEVC_Main_AutoLevel;
   } else {
     codec = AVVideoCodecTypeH264;
@@ -281,12 +286,19 @@ static vep_encoder* refuse(int32_t* out_code, int32_t code) {
 }
 
 vep_encoder* vep_encoder_open(const char* path, const vep_config* config,
-                              int64_t user, vep_callback callback,
-                              int32_t* out_code) {
+                              const char* audio_path, int64_t user,
+                              vep_callback callback, int32_t* out_code) {
   @autoreleasepool {
     int32_t code = vep_check_config(config);
     if (code == VEP_OK && (path == NULL || callback == NULL)) {
       code = VEP_E_ARGUMENT;
+    }
+    if (code == VEP_OK && audio_path != NULL && config->audio_sample_rate > 0) {
+      code = VEP_E_ARGUMENT;  // one audio source
+    }
+    // TODO(audio): not wired yet.
+    if (code == VEP_OK && (audio_path != NULL || config->audio_sample_rate > 0)) {
+      code = VEP_E_UNSUPPORTED;
     }
     NSDictionary* settings = nil;
     if (code == VEP_OK) code = output_settings(config, &settings);
@@ -344,7 +356,15 @@ vep_encoder* vep_encoder_open(const char* path, const vep_config* config,
   }
 }
 
-static void tag_colors(CVPixelBufferRef buffer, int32_t color) {
+static void tag_buffer(CVPixelBufferRef buffer, const vep_config* c) {
+  int32_t color = c->color;
+  // Flutter reads pixels back premultiplied: say so, so the encoder does
+  // not premultiply them again.
+  if (c->alpha) {
+    CVBufferSetAttachment(buffer, kCVImageBufferAlphaChannelModeKey,
+                          kCVImageBufferAlphaChannelMode_PremultipliedAlpha,
+                          kCVAttachmentMode_ShouldPropagate);
+  }
   CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey,
                         color == VEP_COLOR_BT601
                             ? kCVImageBufferColorPrimaries_SMPTE_C
@@ -380,7 +400,7 @@ int32_t vep_encoder_append(vep_encoder* encoder, const uint8_t* rgba,
     CVPixelBufferRelease(buffer);
     return VEP_E_ENCODER;
   }
-  tag_colors(buffer, impl->_config.color);
+  tag_buffer(buffer, &impl->_config);
 
   impl->_lastQueuedPts = pts;
   impl->_hasQueuedFrame = YES;
@@ -398,6 +418,26 @@ int32_t vep_encoder_append(vep_encoder* encoder, const uint8_t* rgba,
     }
   });
   return VEP_OK;
+}
+
+void vep_encoder_output_size(vep_encoder* encoder, int32_t* width,
+                             int32_t* height) {
+  int32_t w = 0, h = 0;
+  if (encoder != NULL) {
+    VEPEncoder* impl = impl_of(encoder);
+    w = impl->_config.width;
+    h = impl->_config.height;
+  }
+  if (width != NULL) *width = w;
+  if (height != NULL) *height = h;
+}
+
+int32_t vep_encoder_append_audio(vep_encoder* encoder, const int16_t* pcm,
+                                 int32_t frames) {
+  (void)pcm;
+  (void)frames;
+  if (encoder == NULL) return VEP_E_ARGUMENT;
+  return VEP_E_UNSUPPORTED;  // TODO(audio)
 }
 
 int32_t vep_encoder_free_slots(vep_encoder* encoder) {

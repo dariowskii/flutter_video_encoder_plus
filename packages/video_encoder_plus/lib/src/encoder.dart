@@ -1,10 +1,9 @@
 import 'dart:async';
-import 'dart:ffi';
 import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart';
 import 'package:video_encoder_plus/src/config.dart';
 import 'package:video_encoder_plus/src/native/bindings.dart';
+import 'package:video_encoder_plus/src/native/native_encoder.dart';
 
 /// Why the encoder refused a call or failed.
 enum VideoEncoderError() {
@@ -23,7 +22,8 @@ enum VideoEncoderError() {
   /// The platform encoder failed.
   encoder;
 
-  static VideoEncoderError _of(int code) => switch (code) {
+  /// The error a native result code stands for.
+  static VideoEncoderError of(int code) => switch (code) {
     vepErrorArgument => argument,
     vepErrorUnsupported => unsupported,
     vepErrorState => state,
@@ -47,6 +47,19 @@ class const VideoEncoderException(
   String toString() => 'VideoEncoderException(${error.name}): $message';
 }
 
+/// Which implementation encodes.
+enum EncoderBackend() {
+  /// The platform's own encoder where there is one (iOS, macOS,
+  /// Android), else [ffmpeg].
+  auto,
+
+  /// The platform's own encoder, through FFI.
+  native,
+
+  /// A system `ffmpeg` process (desktop only).
+  ffmpeg,
+}
+
 /// Encodes RGBA frames into a video file with the platform's hardware
 /// encoder.
 ///
@@ -56,178 +69,81 @@ class const VideoEncoderException(
 /// all slots are taken it waits for one, which keeps memory bounded.
 ///
 /// ```dart
-/// final encoder = VideoEncoder.open(path: out, config: config);
+/// final encoder = await VideoEncoder.open(path: out, config: config);
 /// await encoder.addFrame(first, at: Duration.zero);
 /// await encoder.addFrame(second, at: const Duration(seconds: 2));
 /// await encoder.finish(end: const Duration(seconds: 5));
 /// ```
-class VideoEncoder._(
-  /// File being written.
-  final String path,
-
-  /// Settings of the video.
-  final EncoderConfig config,
-  final Pointer<VepEncoder> _handle,
-  final NativeCallable<VepCallback> _callable,
-) implements Finalizable {
-  /// Wraps an opened native encoder.
-  this {
-    _finalizer.attach(this, _handle.cast(), detach: this);
-  }
-
+abstract interface class VideoEncoder() {
   /// Opens an encoder writing to [path], replacing any file there.
+  ///
+  /// [audioFile] names a file whose first audio track is copied into the
+  /// video as is; it cannot be combined with [EncoderConfig.audio].
   /// [slots] frames may wait for the encoder before [addFrame] waits.
   ///
   /// Throws [VideoEncoderException] when the settings are not valid or
-  /// this platform cannot encode them.
-  factory open({
+  /// the backend cannot encode them.
+  static Future<VideoEncoder> open({
     required String path,
     required EncoderConfig config,
+    String? audioFile,
     int slots = 3,
-  }) {
+    EncoderBackend backend = .auto,
+  }) async {
     if (config.problems case [final problem, ...]) {
       throw VideoEncoderException(.argument, problem);
     }
     if (slots <= 0) throw const VideoEncoderException(.argument, 'slots <= 0');
-    if (vep_abi_version() != vepAbiVersion) {
+    if (audioFile != null && config.audio != null) {
       throw const VideoEncoderException(
-        .unsupported,
-        'native library does not match these bindings',
-      );
-    }
-    late final VideoEncoder encoder;
-    final callable = NativeCallable<VepCallback>.listener(
-      (int _, int event, int code, int value) =>
-          encoder._onEvent(event, code, value),
-    );
-    final arena = Arena();
-    try {
-      final native = arena<VepConfig>().ref
-        ..width = config.width
-        ..height = config.height
-        ..codec = config.codec.index
-        ..profile = config.profile.index
-        ..color = config.color.index
-        ..container = config.container.index
-        ..bitrate = config.bitrate
-        ..keyframe_interval_ms = config.keyframeInterval.inMilliseconds
-        ..frame_rate = config.frameRate
-        ..timescale = config.timescale
-        ..slots = slots;
-      final outCode = arena<Int32>();
-      final handle = vep_encoder_open(
-        path.toNativeUtf8(allocator: arena),
-        arena<VepConfig>()..ref = native,
-        0,
-        callable.nativeFunction,
-        outCode,
-      );
-      if (handle == nullptr) {
-        callable.close();
-        throw VideoEncoderException(
-          VideoEncoderError._of(outCode.value),
-          'cannot open the encoder for $path',
-        );
-      }
-      return encoder = VideoEncoder._(path, config, handle, callable);
-    } finally {
-      arena.releaseAll();
-    }
-  }
-
-  static final _finalizer = NativeFinalizer(
-    Native.addressOf<NativeFunction<Void Function(Pointer<Void>)>>(
-      vep_encoder_destroy,
-    ),
-  );
-
-  final _done = Completer<void>();
-  Completer<void>? _slot;
-  var _closed = false;
-
-  int get _frameBytes => config.width * config.height * 4;
-
-  int _ticks(Duration time) =>
-      (time.inMicroseconds * config.timescale / Duration.microsecondsPerSecond)
-          .round();
-
-  void _onEvent(int event, int code, int value) {
-    switch (event) {
-      case vepEventSlotFree:
-        final slot = _slot;
-        _slot = null;
-        slot?.complete();
-      case vepEventFinished || vepEventCancelled:
-        _release();
-        _done.complete();
-      case vepEventFailed:
-        final message = vep_encoder_error(_handle).toDartString();
-        _release();
-        _done.completeError(
-          VideoEncoderException(VideoEncoderError._of(code), message),
-        );
-    }
-  }
-
-  // After the terminal event: nothing calls back any more.
-  void _release() {
-    if (_closed) return;
-    _closed = true;
-    _finalizer.detach(this);
-    vep_encoder_destroy(_handle.cast());
-    _callable.close();
-    final slot = _slot;
-    _slot = null;
-    slot?.complete();
-  }
-
-  void _check(int code) {
-    if (code == vepOk) return;
-    final message = code == vepErrorState
-        ? 'the encoder is finished, cancelled or failed'
-        : 'the encoder refused the call';
-    throw VideoEncoderException(VideoEncoderError._of(code), message);
-  }
-
-  /// Adds [rgba], `width × height × 4` bytes of straight or premultiplied
-  /// opaque RGBA, shown from [at] until the next frame. Times must
-  /// increase. Completes when the frame is queued.
-  Future<void> addFrame(Uint8List rgba, {required Duration at}) async {
-    if (rgba.length != _frameBytes) {
-      throw VideoEncoderException(
         .argument,
-        'frame has ${rgba.length} bytes, expected $_frameBytes',
+        'give either audioFile or config.audio, not both',
       );
     }
-    final pts = _ticks(at);
-    while (true) {
-      if (_closed) _check(vepErrorState);
-      final code = vep_encoder_append(_handle, rgba.address, pts);
-      if (code != vepErrorBusy) return _check(code);
-      final slot = _slot ??= Completer<void>();
-      await slot.future;
-    }
+    return switch (backend) {
+      .auto || .native => NativeVideoEncoder.open(
+        path: path,
+        config: config,
+        audioFile: audioFile,
+        slots: slots,
+      ),
+      .ffmpeg => throw const VideoEncoderException(
+        .unsupported,
+        'the ffmpeg backend is not available yet',
+      ),
+    };
   }
+
+  /// File being written.
+  String get path;
+
+  /// Settings of the video.
+  EncoderConfig get config;
+
+  /// Size of the picture in the file. It equals the configured size,
+  /// unless the platform encoder needed it padded (Android, sizes not a
+  /// multiple of 16): then it is larger and the extra rows and columns
+  /// repeat the frame's edge.
+  ({int width, int height}) get outputSize;
+
+  /// Adds [rgba], `width × height × 4` bytes of RGBA (premultiplied when
+  /// [EncoderConfig.alpha] is set, otherwise opaque), shown from [at]
+  /// until the next frame. Times must increase. Completes when the frame
+  /// is queued.
+  Future<void> addFrame(Uint8List rgba, {required Duration at});
+
+  /// Adds interleaved 16-bit PCM [samples] to the audio track of
+  /// [EncoderConfig.audio]. They follow the previous samples without a
+  /// gap, the first at time zero; audio past the end of the video is
+  /// dropped.
+  Future<void> addAudio(Int16List samples);
 
   /// Ends the video at [end], holding the last frame until then (without
   /// [end], the last frame lasts one frame at [EncoderConfig.frameRate]).
   /// Completes with [path] when the file is complete.
-  Future<String> finish({Duration? end}) async {
-    if (_closed) _check(vepErrorState);
-    _check(vep_encoder_finish(_handle, end == null ? -1 : _ticks(end)));
-    await _done.future;
-    return path;
-  }
+  Future<String> finish({Duration? end});
 
   /// Drops the video and deletes its file. Completes when that is done;
   /// does nothing after the encoder has finished or failed.
-  Future<void> cancel() async {
-    if (_closed) return;
-    vep_encoder_cancel(_handle);
-    try {
-      await _done.future;
-    } on VideoEncoderException {
-      // Failed while cancelling: the file is gone either way.
-    }
-  }
+  Future<void> cancel();
 }

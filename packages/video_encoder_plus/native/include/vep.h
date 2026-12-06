@@ -20,8 +20,12 @@ extern "C" {
 #endif
 
 // Version of this C ABI; Dart checks it at load.
-#define VEP_ABI_VERSION 2
+#define VEP_ABI_VERSION 3
 VEP_EXPORT int32_t vep_abi_version(void);
+
+// sizeof(vep_config): Dart checks it too, so a field out of place in its
+// copy of the struct fails at load instead of corrupting settings.
+VEP_EXPORT int32_t vep_config_size(void);
 
 // Name of the native backend compiled in: "apple", "android", "generic".
 VEP_EXPORT const char* vep_backend(void);
@@ -49,6 +53,10 @@ enum { VEP_PROFILE_BASELINE = 0, VEP_PROFILE_MAIN = 1, VEP_PROFILE_HIGH = 2 };
 enum { VEP_COLOR_BT709 = 0, VEP_COLOR_BT601 = 1 };
 enum { VEP_CONTAINER_MP4 = 0, VEP_CONTAINER_MOV = 1 };
 
+// Test hooks. VEP_FLAG_FORCE_ALIGN: on Android, take the path used when
+// the encoder refuses the size (dimensions padded up to 16).
+enum { VEP_FLAG_FORCE_ALIGN = 1 };
+
 typedef struct vep_config {
   int32_t width;   // even, > 0
   int32_t height;  // even, > 0
@@ -61,6 +69,12 @@ typedef struct vep_config {
   int32_t frame_rate;           // nominal frames per second (hint)
   int32_t timescale;            // ticks per second of every pts
   int32_t slots;                // frames that may wait for the encoder
+  int32_t alpha;                // 1: keep alpha (HEVC in MOV, Apple only);
+                                // frames are premultiplied RGBA
+  int32_t flags;                // VEP_FLAG_*, 0 normally
+  int32_t audio_sample_rate;    // > 0: an AAC track fed with PCM
+  int32_t audio_channels;       // 1 or 2
+  int64_t audio_bitrate;        // bits per second
 } vep_config;
 
 // ---- Events -------------------------------------------------------------
@@ -79,17 +93,33 @@ typedef void (*vep_callback)(int64_t user, int32_t event, int32_t code,
 
 typedef struct vep_encoder vep_encoder;
 
-// Opens an encoder writing to path (replaced if it exists). On failure
-// returns NULL and, when out_code is not NULL, stores the reason.
+// Opens an encoder writing to path (replaced if it exists). audio_path,
+// when not NULL, names a file whose first audio track is copied into the
+// video as is (not with audio_sample_rate > 0). On failure returns NULL
+// and, when out_code is not NULL, stores the reason.
 VEP_EXPORT vep_encoder* vep_encoder_open(const char* path,
                                          const vep_config* config,
+                                         const char* audio_path,
                                          int64_t user, vep_callback callback,
                                          int32_t* out_code);
+
+// Size of the picture in the file: the size asked for, or larger when
+// the platform encoder needed it padded (the extra rows and columns
+// repeat the edge of the frame).
+VEP_EXPORT void vep_encoder_output_size(vep_encoder* encoder, int32_t* width,
+                                        int32_t* height);
 
 // Copies a tightly packed width*height*4 RGBA frame shown at pts ticks
 // (strictly increasing) into a free slot and queues it. Never blocks.
 VEP_EXPORT int32_t vep_encoder_append(vep_encoder* encoder,
                                       const uint8_t* rgba, int64_t pts);
+
+// Copies frames x channels interleaved signed 16-bit samples, which follow
+// the previous ones without a gap (the first starts at time 0). Never
+// blocks. Audio past the end of the video is dropped.
+VEP_EXPORT int32_t vep_encoder_append_audio(vep_encoder* encoder,
+                                            const int16_t* pcm,
+                                            int32_t frames);
 
 // Free slots now.
 VEP_EXPORT int32_t vep_encoder_free_slots(vep_encoder* encoder);

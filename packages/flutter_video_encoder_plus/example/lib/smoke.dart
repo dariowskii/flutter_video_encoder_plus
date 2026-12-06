@@ -1,6 +1,13 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+// The padding check forces the fallback through the native encoder's
+// test flag, which the public API does not expose.
+// ignore: implementation_imports
+import 'package:video_encoder_plus/src/native/bindings.dart';
+// Same reason: NativeVideoEncoder.open takes the test flags.
+// ignore: implementation_imports
+import 'package:video_encoder_plus/src/native/native_encoder.dart';
 import 'package:video_encoder_plus/video_encoder_plus.dart';
 
 /// Writes small known videos with synthetic frames (no `toImage`), for
@@ -25,7 +32,7 @@ Future<List<String>> encodeSmoke() async {
   // Red, green, blue for a second each, then the blue held to 5 s.
   for (final (width, height) in const [(1080, 1920), (1080, 1350)]) {
     final path = '$folder/smoke_colours_${width}x$height.mp4';
-    final encoder = VideoEncoder.open(
+    final encoder = await VideoEncoder.open(
       path: path,
       config: EncoderConfig(width: width, height: height),
     );
@@ -44,7 +51,7 @@ Future<List<String>> encodeSmoke() async {
   // 150 frames at 30 fps: exactly 5 s.
   const width = 320;
   const height = 240;
-  final steady = VideoEncoder.open(
+  final steady = await VideoEncoder.open(
     path: '$folder/smoke_150.mp4',
     config: const EncoderConfig(width: width, height: height),
   );
@@ -57,7 +64,7 @@ Future<List<String>> encodeSmoke() async {
   paths.add(await steady.finish());
 
   // Main profile: shows whether the encoder honours the profile asked.
-  final main = VideoEncoder.open(
+  final main = await VideoEncoder.open(
     path: '$folder/smoke_main.mp4',
     config: const EncoderConfig(width: width, height: height, profile: .main),
   );
@@ -72,15 +79,45 @@ Future<List<String>> encodeSmoke() async {
   for (var i = 3; i < split.length; i += 4) {
     split[i] = 255;
   }
-  final orientation = VideoEncoder.open(
+  final orientation = await VideoEncoder.open(
     path: '$folder/smoke_orientation.mp4',
     config: const EncoderConfig(width: width, height: height),
   );
   await orientation.addFrame(split, at: .zero);
   paths.add(await orientation.finish(end: const Duration(seconds: 1)));
 
+  // Padding (Android): forced, 1080x1350 becomes 1088x1360 with the
+  // frame at the top left and its edge repeated.
+  if (Platform.isAndroid) {
+    final padded = NativeVideoEncoder.open(
+      path: '$folder/smoke_padded.mp4',
+      config: const EncoderConfig(width: 1080, height: 1350),
+      audioFile: null,
+      slots: 3,
+      flags: vepFlagForceAlign,
+    );
+    if (padded.outputSize != (width: 1088, height: 1360)) {
+      throw StateError('padded size ${padded.outputSize}');
+    }
+    // Black frame with a white last row and column, to see the edge.
+    final frame = solid(1080, 1350, 0, 0, 0);
+    for (var y = 0; y < 1350; y++) {
+      for (var x = 0; x < 1080; x++) {
+        if (x == 1079 || y == 1349) {
+          final i = (y * 1080 + x) * 4;
+          frame
+            ..[i] = 255
+            ..[i + 1] = 255
+            ..[i + 2] = 255;
+        }
+      }
+    }
+    await padded.addFrame(frame, at: .zero);
+    paths.add(await padded.finish(end: const Duration(seconds: 1)));
+  }
+
   // Cancel: no file left.
-  final cancelled = VideoEncoder.open(
+  final cancelled = await VideoEncoder.open(
     path: '$folder/smoke_cancelled.mp4',
     config: const EncoderConfig(width: width, height: height),
   );

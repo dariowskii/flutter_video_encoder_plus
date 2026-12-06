@@ -138,7 +138,7 @@ void main() {
   group('VideoEncoder', skip: _tools ? false : 'ffmpeg not installed', () {
     test('150 frames at 30 fps make an exact 5 s H.264 MP4', () async {
       final path = out('grid.mp4');
-      final encoder = VideoEncoder.open(path: path, config: config);
+      final encoder = await VideoEncoder.open(path: path, config: config);
       for (var i = 0; i < 150; i++) {
         final frame = _solid(i, 255 - i, 128);
         await encoder.addFrame(
@@ -163,7 +163,7 @@ void main() {
 
     test('keeps colours: red, green, blue survive the round trip', () async {
       final path = out('colours.mp4');
-      final encoder = VideoEncoder.open(path: path, config: config);
+      final encoder = await VideoEncoder.open(path: path, config: config);
       await encoder.addFrame(_solid(255, 0, 0), at: Duration.zero);
       await encoder.addFrame(_solid(0, 255, 0), at: const Duration(seconds: 1));
       await encoder.addFrame(_solid(0, 0, 255), at: const Duration(seconds: 2));
@@ -175,7 +175,7 @@ void main() {
 
     test('holds frames: 3 frames over 5 s, last one held', () async {
       final path = out('holds.mp4');
-      final encoder = VideoEncoder.open(path: path, config: config);
+      final encoder = await VideoEncoder.open(path: path, config: config);
       for (var s = 0; s < 3; s++) {
         await encoder.addFrame(_solid(80 * s, 0, 0), at: Duration(seconds: s));
       }
@@ -188,7 +188,7 @@ void main() {
 
     test('without an end time the last frame lasts one frame', () async {
       final path = out('no_end.mp4');
-      final encoder = VideoEncoder.open(path: path, config: config);
+      final encoder = await VideoEncoder.open(path: path, config: config);
       await encoder.addFrame(_solid(0, 0, 0), at: Duration.zero);
       await encoder.addFrame(_solid(9, 9, 9), at: const Duration(seconds: 1));
       await encoder.finish();
@@ -197,7 +197,11 @@ void main() {
 
     test('one slot: every frame arrives, in order', () async {
       final path = out('one_slot.mp4');
-      final encoder = VideoEncoder.open(path: path, config: config, slots: 1);
+      final encoder = await VideoEncoder.open(
+        path: path,
+        config: config,
+        slots: 1,
+      );
       for (var i = 0; i < 60; i++) {
         await encoder.addFrame(
           _solid(i * 4, 0, 0),
@@ -212,7 +216,7 @@ void main() {
 
     test('cancel deletes the file and ends the encoder', () async {
       final path = out('cancelled.mp4');
-      final encoder = VideoEncoder.open(path: path, config: config);
+      final encoder = await VideoEncoder.open(path: path, config: config);
       await encoder.addFrame(_solid(1, 2, 3), at: Duration.zero);
       await encoder.cancel();
       expect(File(path).existsSync(), isFalse);
@@ -235,7 +239,7 @@ void main() {
 
     test('HEVC in a QuickTime file, BT.601 tags', () async {
       final path = out('hevc.mov');
-      final encoder = VideoEncoder.open(
+      final encoder = await VideoEncoder.open(
         path: path,
         config: const EncoderConfig(
           width: _width,
@@ -255,9 +259,57 @@ void main() {
       expect(_pixelAt(path, .5), _closeTo([0, 255, 0]));
     });
 
+    test('HEVC with alpha keeps transparency (premultiplied in)', () async {
+      final path = out('alpha.mov');
+      final encoder = await VideoEncoder.open(
+        path: path,
+        config: const EncoderConfig(
+          width: _width,
+          height: _height,
+          codec: .hevc,
+          profile: .main,
+          container: .mov,
+          alpha: true,
+        ),
+      );
+      expect(encoder.outputSize, (width: _width, height: _height));
+      // Left half opaque red; right half red at 50% alpha, premultiplied.
+      final frame = Uint8List(_width * _height * 4);
+      for (var y = 0; y < _height; y++) {
+        for (var x = 0; x < _width; x++) {
+          final i = (y * _width + x) * 4;
+          final half = x >= _width ~/ 2;
+          frame
+            ..[i] = half ? 128 : 255
+            ..[i + 3] = half ? 128 : 255;
+        }
+      }
+      await encoder.addFrame(frame, at: Duration.zero);
+      await encoder.finish(end: const Duration(seconds: 1));
+      List<int> bgra(int x, int y) {
+        final result = Process.runSync('xcrun', [
+          'swift',
+          'test/tool/pixel_at.swift',
+          path,
+          '$x',
+          '$y',
+        ]);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        return [
+          for (final v in (result.stdout as String).trim().split(' '))
+            int.parse(v),
+        ];
+      }
+
+      final opaque = bgra(_width ~/ 4, _height ~/ 2);
+      final translucent = bgra(_width * 3 ~/ 4, _height ~/ 2);
+      expect(opaque[3], greaterThan(245));
+      expect(translucent[3], inInclusiveRange(118, 138));
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
     test('finishing without frames fails and leaves no file', () async {
       final path = out('empty.mp4');
-      final encoder = VideoEncoder.open(path: path, config: config);
+      final encoder = await VideoEncoder.open(path: path, config: config);
       await expectLater(
         encoder.finish(),
         throwsA(
@@ -273,9 +325,9 @@ void main() {
   });
 
   group('VideoEncoder refuses', () {
-    test('odd sizes', () {
-      expect(
-        () => VideoEncoder.open(
+    test('odd sizes', () async {
+      await expectLater(
+        VideoEncoder.open(
           path: out('odd.mp4'),
           config: const EncoderConfig(width: 321, height: 240),
         ),
@@ -283,9 +335,9 @@ void main() {
       );
     });
 
-    test('HEVC with the baseline profile', () {
-      expect(
-        () => VideoEncoder.open(
+    test('HEVC with the baseline profile', () async {
+      await expectLater(
+        VideoEncoder.open(
           path: out('hevc_baseline.mp4'),
           config: const EncoderConfig(
             width: _width,
@@ -304,9 +356,38 @@ void main() {
       );
     });
 
+    test('alpha without HEVC in MOV', () async {
+      await expectLater(
+        VideoEncoder.open(
+          path: out('alpha.mp4'),
+          config: const EncoderConfig(
+            width: _width,
+            height: _height,
+            alpha: true,
+          ),
+        ),
+        throwsA(isA<VideoEncoderException>()),
+      );
+    });
+
+    test('audio from a file and from PCM together', () async {
+      await expectLater(
+        VideoEncoder.open(
+          path: out('two_audio.mp4'),
+          config: const EncoderConfig(
+            width: _width,
+            height: _height,
+            audio: AudioConfig(),
+          ),
+          audioFile: out('missing.m4a'),
+        ),
+        throwsA(isA<VideoEncoderException>()),
+      );
+    });
+
     test('frames of the wrong size and times that go back', () async {
       final path = out('bad_frames.mp4');
-      final encoder = VideoEncoder.open(path: path, config: config);
+      final encoder = await VideoEncoder.open(path: path, config: config);
       addTearDown(encoder.cancel);
       await expectLater(
         encoder.addFrame(Uint8List(4), at: Duration.zero),

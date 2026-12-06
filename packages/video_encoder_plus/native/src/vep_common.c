@@ -5,6 +5,8 @@
 
 int32_t vep_abi_version(void) { return VEP_ABI_VERSION; }
 
+int32_t vep_config_size(void) { return (int32_t)sizeof(vep_config); }
+
 int32_t vep_check_config(const vep_config* c) {
   if (c == NULL) return VEP_E_ARGUMENT;
   if (c->width <= 0 || c->height <= 0) return VEP_E_ARGUMENT;
@@ -23,6 +25,13 @@ int32_t vep_check_config(const vep_config* c) {
     return VEP_E_ARGUMENT;
   }
   if (c->container < VEP_CONTAINER_MP4 || c->container > VEP_CONTAINER_MOV) {
+    return VEP_E_ARGUMENT;
+  }
+  if (c->alpha != 0 && c->alpha != 1) return VEP_E_ARGUMENT;
+  if (c->audio_sample_rate < 0) return VEP_E_ARGUMENT;
+  if (c->audio_sample_rate > 0 &&
+      (c->audio_channels < 1 || c->audio_channels > 2 ||
+       c->audio_bitrate <= 0)) {
     return VEP_E_ARGUMENT;
   }
   return VEP_OK;

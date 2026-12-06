@@ -185,7 +185,7 @@ class Benchmark() {
       final path =
           '${Directory.systemTemp.path}/bench_${benchmarkCase.label}.mp4';
       final encoded = Stopwatch()..start();
-      final encoder = VideoEncoder.open(
+      final encoder = await VideoEncoder.open(
         path: path,
         config: EncoderConfig(
           width: benchmarkCase.width,
