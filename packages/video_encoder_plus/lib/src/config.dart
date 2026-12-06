@@ -62,6 +62,11 @@ class const EncoderConfig({
 
   /// File format.
   final VideoContainer container = .mp4,
+
+  /// Nominal frames per second: a hint for the encoder's rate control
+  /// and the length of the last frame when no end time is given. Frames
+  /// may still come at any times.
+  final int frameRate = 30,
 }) {
   /// Creates an [EncoderConfig].
   this;
@@ -73,5 +78,10 @@ class const EncoderConfig({
       'width and height must be even (got ${width}x$height)',
     if (bitrate <= 0) 'bitrate must be positive',
     if (keyframeInterval <= Duration.zero) 'keyframeInterval must be positive',
+    if (frameRate <= 0) 'frameRate must be positive',
   ];
+
+  /// Ticks per second of the timestamps sent to the encoder: a multiple
+  /// of [frameRate], so frames on the nominal grid get exact times.
+  int get timescale => frameRate * 100;
 }

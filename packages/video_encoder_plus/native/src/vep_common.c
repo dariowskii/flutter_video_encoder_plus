@@ -1,9 +1,37 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "vep.h"
+#include "vep_internal.h"
 
-int32_t vep_abi_version(void) { return 1; }
+int32_t vep_abi_version(void) { return VEP_ABI_VERSION; }
+
+int32_t vep_check_config(const vep_config* c) {
+  if (c == NULL) return VEP_E_ARGUMENT;
+  if (c->width <= 0 || c->height <= 0) return VEP_E_ARGUMENT;
+  if ((c->width & 1) || (c->height & 1)) return VEP_E_ARGUMENT;
+  if (c->bitrate <= 0 || c->keyframe_interval_ms <= 0) return VEP_E_ARGUMENT;
+  if (c->frame_rate <= 0 || c->timescale <= 0 || c->slots <= 0) {
+    return VEP_E_ARGUMENT;
+  }
+  if (c->codec < VEP_CODEC_H264 || c->codec > VEP_CODEC_HEVC) {
+    return VEP_E_ARGUMENT;
+  }
+  if (c->profile < VEP_PROFILE_BASELINE || c->profile > VEP_PROFILE_HIGH) {
+    return VEP_E_ARGUMENT;
+  }
+  if (c->color < VEP_COLOR_BT709 || c->color > VEP_COLOR_BT601) {
+    return VEP_E_ARGUMENT;
+  }
+  if (c->container < VEP_CONTAINER_MP4 || c->container > VEP_CONTAINER_MOV) {
+    return VEP_E_ARGUMENT;
+  }
+  return VEP_OK;
+}
+
+int64_t vep_frame_ticks(const vep_config* c) {
+  int64_t ticks = c->timescale / c->frame_rate;
+  return ticks > 0 ? ticks : 1;
+}
 
 uint8_t* vep_buffer_alloc(int64_t size) {
   void* buffer = NULL;

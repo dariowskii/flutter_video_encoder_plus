@@ -29,6 +29,7 @@ void main(List<String> args) async {
       frameworks: apple
           ? const [
               'Foundation',
+              'AVFoundation',
               'CoreFoundation',
               'CoreMedia',
               'CoreVideo',

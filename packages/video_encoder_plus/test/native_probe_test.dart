@@ -6,7 +6,7 @@ import 'package:video_encoder_plus/video_encoder_plus.dart';
 
 void main() {
   test('loads the native library built by the hook', () {
-    expect(NativeProbe.abiVersion, 1);
+    expect(NativeProbe.abiVersion, 2);
     expect(NativeProbe.backend, Platform.isMacOS ? 'apple' : 'generic');
   });
 

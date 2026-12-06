@@ -3,4 +3,5 @@
 library;
 
 export 'src/config.dart';
+export 'src/encoder.dart';
 export 'src/native/probe.dart';
