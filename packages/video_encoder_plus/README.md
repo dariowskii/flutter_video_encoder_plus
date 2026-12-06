@@ -26,7 +26,7 @@ package works in Flutter apps and in plain Dart programs alike. Windows
 and Linux use a system `ffmpeg` instead. A command-line tool turns
 pictures or raw frames into a video.
 
-> Pre-release. Not on pub.dev yet; the API may still change before 1.0.
+> Version 0.x: the API may still change before 1.0.
 
 For Flutter widgets rendered straight to video, see
 [`flutter_video_encoder_plus`](https://github.com/dariowskii/flutter_video_encoder_plus/tree/main/packages/flutter_video_encoder_plus).

@@ -1,8 +1,21 @@
 name: flutter_video_encoder_plus
 description: Render Flutter widgets off screen, frame by frame, and encode them to video with video_encoder_plus.
-version: 0.0.1-dev
+version: 0.1.0
 repository: https://github.com/dariowskii/flutter_video_encoder_plus
-publish_to: none
+issue_tracker: https://github.com/dariowskii/flutter_video_encoder_plus/issues
+topics:
+  - video
+  - widget
+  - export
+  - encoder
+  - offscreen
+
+platforms:
+  android:
+  ios:
+  linux:
+  macos:
+  windows:
 
 environment:
   sdk: ">=3.13.0 <4.0.0"
@@ -13,7 +26,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
-  video_encoder_plus: ^0.0.1-dev
+  video_encoder_plus: ^0.1.0
 
 dev_dependencies:
   flutter_test:
