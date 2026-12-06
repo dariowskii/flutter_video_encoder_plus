@@ -1,0 +1,51 @@
+import 'package:code_assets/code_assets.dart';
+import 'package:hooks/hooks.dart';
+import 'package:logging/logging.dart';
+import 'package:native_toolchain_c/native_toolchain_c.dart';
+
+/// Builds the native library for the target: Objective-C on Apple
+/// platforms, C elsewhere. The Dart side binds it through `@Native`
+/// in `lib/src/native/bindings.dart`.
+void main(List<String> args) async {
+  await build(args, (input, output) async {
+    if (!input.config.buildCodeAssets) return;
+    final os = input.config.code.targetOS;
+    final apple = os == OS.iOS || os == OS.macOS;
+    final android = os == OS.android;
+    await CBuilder.library(
+      name: 'video_encoder_plus',
+      assetName: 'src/native/bindings.dart',
+      sources: [
+        'native/src/vep_common.c',
+        if (apple)
+          'native/src/vep_apple.m'
+        else if (android)
+          'native/src/vep_android.c'
+        else
+          'native/src/vep_generic.c',
+      ],
+      includes: ['native/include'],
+      language: apple ? Language.objectiveC : Language.c,
+      frameworks: apple
+          ? const [
+              'Foundation',
+              'CoreFoundation',
+              'CoreMedia',
+              'CoreVideo',
+              'VideoToolbox',
+              'Accelerate',
+            ]
+          : const [],
+      libraries: android ? const ['mediandk', 'log'] : const [],
+      flags: apple ? const ['-fobjc-arc'] : const [],
+    ).run(
+      input: input,
+      output: output,
+      logger: Logger('')
+        ..level = Level.ALL
+        // Hook output is the build log; print is the channel for it.
+        // ignore: avoid_print
+        ..onRecord.listen((record) => print(record.message)),
+    );
+  });
+}

@@ -3,3 +3,4 @@
 library;
 
 export 'src/config.dart';
+export 'src/native/probe.dart';
