@@ -5,6 +5,7 @@
 // ignore_for_file: use_primary_constructors
 
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -186,3 +187,21 @@ external int vep_rgba_to_bgra(
 
 @Native<Void Function(Pointer<Uint8>, Pointer<Uint8>, Int64)>(isLeaf: true)
 external void vep_copy(Pointer<Uint8> src, Pointer<Uint8> dst, int size);
+
+// Calls that pass a Dart list's `.address` stay in this library. The FFI
+// transform adds a variant of the binding for such calls to the library
+// that declares it, and an incremental compiler (dart test) can reuse
+// this library compiled without the variant when the call is elsewhere.
+
+/// [vep_rgba_to_bgra] reading straight from [src].
+int vepRgbaToBgraFrom(
+  Uint8List src,
+  Pointer<Uint8> dst,
+  int width,
+  int height,
+  int dstStride,
+) => vep_rgba_to_bgra(src.address, dst, width, height, dstStride);
+
+/// [vep_copy] reading straight from [src].
+void vepCopyFrom(Uint8List src, Pointer<Uint8> dst, int size) =>
+    vep_copy(src.address, dst, size);

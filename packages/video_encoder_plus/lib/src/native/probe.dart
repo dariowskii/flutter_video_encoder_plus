@@ -59,19 +59,13 @@ class NativeFrameBuffer(
   /// Copies [rgba] as is.
   void copy(Uint8List rgba) {
     _check(rgba);
-    vep_copy(rgba.address, _pointer, _size);
+    vepCopyFrom(rgba, _pointer, _size);
   }
 
   /// Copies [rgba] converting it to BGRA, as the Apple encoder needs.
   void copyAsBgra(Uint8List rgba) {
     _check(rgba);
-    final error = vep_rgba_to_bgra(
-      rgba.address,
-      _pointer,
-      width,
-      height,
-      width * 4,
-    );
+    final error = vepRgbaToBgraFrom(rgba, _pointer, width, height, width * 4);
     if (error != 0) throw StateError('swizzle failed: $error');
   }
 
