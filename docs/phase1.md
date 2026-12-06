@@ -50,6 +50,20 @@ Codificare davvero costa quanto mandare i byte a uno stub che li butta: l'encode
 
 A 1080×1920 restano ~2 ms per frame sopra il minimo stimato (readback 6,8 + paint/toImage 0,4 + copia 0,3 ≈ 7,5 ms). Le cause possibili sono due: lo slot che aspetta l'encoder o la contesa sulla GPU. Il ritmo dell'encoder da solo non è stato misurato: 9,5 ms/frame è il ritmo dell'intero loop. Da indagare con più slot e una misura dell'attesa su `SLOT_FREE`.
 
+## 4b. Migrazione di OnSight
+
+Branch `feature/video-encoder-plus` di onsight-app, commit `2979076c`, solo locale.
+
+- L'export del video dei goal usa `VideoEncoder`, con dipendenza git fissata a `86b9ac5`.
+- Rimossi i due encoder dell'app (`GoalVideoEncoder.swift`, `GoalVideoEncoder.kt`) e il channel `onsight/goal_video`.
+- `minSdk` dell'app portato da 24 a 26.
+- Verifiche fatte:
+  - export dal vero `GoalShareExporter` sull'emulatore Android: story 1080×1920 e post 1080×1350, 150 frame, 5,000 s, immagini corrette;
+  - build iOS per simulatore con il framework incluso;
+  - 928 test dell'app verdi.
+- Il video sul simulatore iOS non l'ho esportato, per non sostituire l'app installata.
+- **Da tenere d'occhio:** il vecchio encoder Kotlin, se `configure` falliva, riprovava con larghezza e altezza arrotondate a 16. Qui manca: 1080 non è multiplo di 16. L'emulatore accetta 1080×1350 e 1080×1920, ma qualche encoder hardware potrebbe rifiutarli. Da verificare su un Android reale; in caso, si aggiunge il padding.
+
 ## 5. Limiti e rimandi
 
 - **Android minimo API 26** (decisione di Dario, 2026-12-06). Il percorso ByteBuffer + libyuv per API 24-25 non si fa. Sotto API 26 `VideoEncoder.open` dà `unsupported`, e l'app di esempio ha `minSdk = 26`. I simboli API 26 sono weak e ogni uso è protetto da `__builtin_available`, con `-Werror=unguarded-availability`. La `.so` è compilata per API 24 (nota `.note.android.ident`) e `llvm-readelf --dyn-syms` mostra `AMediaCodec_createInputSurface` e `AMediaCodec_signalEndOfInputStream` come `WEAK`. Così un'app con `minSdk` più basso carica comunque la libreria e riceve un errore chiaro invece di un crash al caricamento (non verificato su un dispositivo API 24 reale). libyuv resta solo un'opzione futura come fallback per i driver EGL difettosi.
