@@ -1,0 +1,16 @@
+name: CI
+
+# Manual only: run it from the Actions tab when needed.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: kuhnroyal/flutter-fvm-config-action/setup@v3
+      - run: flutter pub get
+      - run: dart run melos analyze
+      - run: dart run melos format:check
+      - run: dart run melos test

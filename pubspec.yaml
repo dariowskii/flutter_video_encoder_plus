@@ -1,0 +1,53 @@
+name: flutter_video_encoder_plus_workspace
+publish_to: none
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+
+workspace:
+  - packages/video_encoder_plus
+  - packages/flutter_video_encoder_plus
+
+dev_dependencies:
+  melos: ^8.9.0
+  very_good_analysis: ^11.0.0
+
+melos:
+  sdkPath: .fvm/flutter_sdk
+  ide:
+    intellij:
+      enabled: false
+  scripts:
+    analyze:
+      description: Analyze every package.
+      exec:
+        command: dart analyze --fatal-infos
+        concurrency: 1
+        failFast: true
+    format:check:
+      description: Check formatting in every package.
+      exec:
+        command: dart format --output=none --set-exit-if-changed .
+        concurrency: 1
+        failFast: true
+    test:
+      description: Run the tests of every package.
+      steps:
+        - test:dart
+        - test:flutter
+    test:dart:
+      exec:
+        command: dart test
+        concurrency: 1
+        failFast: true
+      packageFilters:
+        flutter: false
+        dirExists: test
+    test:flutter:
+      exec:
+        command: flutter test
+        concurrency: 1
+        failFast: true
+      packageFilters:
+        flutter: true
+        dirExists: test

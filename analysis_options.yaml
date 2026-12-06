@@ -1,0 +1,11 @@
+include: package:very_good_analysis/analysis_options.yaml
+
+linter:
+  rules:
+    # Modern Dart syntax (Dart >= 3.13): see AGENTS.md.
+    use_primary_constructors: true
+    unnecessary_primary_constructor_body: true
+
+analyzer:
+  errors:
+    one_member_abstracts: ignore
