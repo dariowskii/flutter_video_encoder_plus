@@ -142,6 +142,25 @@ external void vep_encoder_destroy(Pointer<Void> encoder);
 @Native<Pointer<Utf8> Function(Pointer<VepEncoder>)>(isLeaf: true)
 external Pointer<Utf8> vep_encoder_error(Pointer<VepEncoder> encoder);
 
+@Native<
+  Pointer<Uint8> Function(
+    Pointer<Utf8>,
+    Int32,
+    Int32,
+    Pointer<Int32>,
+    Pointer<Int32>,
+    Pointer<Int32>,
+  )
+>()
+external Pointer<Uint8> vep_image_load(
+  Pointer<Utf8> path,
+  int width,
+  int height,
+  Pointer<Int32> outWidth,
+  Pointer<Int32> outHeight,
+  Pointer<Int32> outCode,
+);
+
 @Native<Pointer<Uint8> Function(Int64)>(isLeaf: true)
 external Pointer<Uint8> vep_buffer_alloc(int size);
 

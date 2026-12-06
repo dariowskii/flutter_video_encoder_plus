@@ -141,6 +141,19 @@ VEP_EXPORT void vep_encoder_destroy(vep_encoder* encoder);
 // Message of the last failure, or "" (owned by the encoder).
 VEP_EXPORT const char* vep_encoder_error(vep_encoder* encoder);
 
+// ---- Images -------------------------------------------------------------------
+
+// Decodes the image at path to tightly packed premultiplied RGBA of
+// width x height, with its EXIF orientation applied, scaled to cover
+// that size and centred (the overflow is cropped). width and height 0:
+// the image's own size. Writes the size to out_width/out_height and
+// returns a buffer to free with vep_buffer_free, or NULL with the reason
+// in out_code (VEP_E_IO: cannot read; VEP_E_ARGUMENT: not an image;
+// VEP_E_UNSUPPORTED: no decoder on this backend). Apple only.
+VEP_EXPORT uint8_t* vep_image_load(const char* path, int32_t width,
+                                   int32_t height, int32_t* out_width,
+                                   int32_t* out_height, int32_t* out_code);
+
 // ---- Benchmark helpers ----------------------------------------------------
 
 // Native frame buffer, aligned for SIMD. Free with vep_buffer_free.

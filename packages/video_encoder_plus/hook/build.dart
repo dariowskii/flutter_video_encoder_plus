@@ -30,7 +30,9 @@ void main(List<String> args) async {
               'AVFoundation',
               'CoreFoundation',
               'CoreMedia',
+              'CoreGraphics',
               'CoreVideo',
+              'ImageIO',
               'VideoToolbox',
               'Accelerate',
             ]

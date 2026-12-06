@@ -15,6 +15,7 @@
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
+#import <ImageIO/ImageIO.h>
 #import <VideoToolbox/VideoToolbox.h>
 #include <stdatomic.h>
 #include <unistd.h>
@@ -778,4 +779,95 @@ void vep_encoder_destroy(vep_encoder* encoder) {
 const char* vep_encoder_error(vep_encoder* encoder) {
   if (encoder == NULL || encoder->impl == NULL) return "";
   return impl_of(encoder)->_error;
+}
+
+// ---- Images -------------------------------------------------------------------
+
+uint8_t* vep_image_load(const char* path, int32_t width, int32_t height,
+                        int32_t* out_width, int32_t* out_height,
+                        int32_t* out_code) {
+  @autoreleasepool {
+    int32_t code = VEP_OK;
+    uint8_t* pixels = NULL;
+    size_t target_width = 0, target_height = 0;
+    CGImageSourceRef source = NULL;
+    CGImageRef image = NULL;
+    if (path == NULL || width < 0 || height < 0) {
+      code = VEP_E_ARGUMENT;
+      goto done;
+    }
+    if (access(path, R_OK) != 0) {
+      code = VEP_E_IO;
+      goto done;
+    }
+    source = CGImageSourceCreateWithURL(
+        (__bridge CFURLRef)[NSURL fileURLWithPath:@(path)], NULL);
+    if (source == NULL || CGImageSourceGetCount(source) < 1) {
+      code = VEP_E_ARGUMENT;
+      goto done;
+    }
+    {
+      NSDictionary* properties = CFBridgingRelease(
+          CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
+      NSNumber* pixel_width = properties[(id)kCGImagePropertyPixelWidth];
+      NSNumber* pixel_height = properties[(id)kCGImagePropertyPixelHeight];
+      // A "thumbnail" as large as the image is the image with its EXIF
+      // orientation applied.
+      NSDictionary* options = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+        (id)kCGImageSourceCreateThumbnailWithTransform : @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize :
+            @(MAX(pixel_width.integerValue, pixel_height.integerValue)),
+      };
+      image = CGImageSourceCreateThumbnailAtIndex(
+          source, 0, (__bridge CFDictionaryRef)options);
+    }
+    if (image == NULL) {
+      code = VEP_E_ARGUMENT;
+      goto done;
+    }
+    {
+      double image_width = (double)CGImageGetWidth(image);
+      double image_height = (double)CGImageGetHeight(image);
+      target_width = width > 0 ? (size_t)width : (size_t)image_width;
+      target_height = height > 0 ? (size_t)height : (size_t)image_height;
+      pixels = vep_buffer_alloc((int64_t)(target_width * target_height * 4));
+      if (pixels == NULL) {
+        code = VEP_E_ENCODER;
+        goto done;
+      }
+      memset(pixels, 0, target_width * target_height * 4);
+      CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+      CGContextRef context = CGBitmapContextCreate(
+          pixels, target_width, target_height, 8, target_width * 4, space,
+          kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+      CGColorSpaceRelease(space);
+      if (context == NULL) {
+        vep_buffer_free(pixels);
+        pixels = NULL;
+        code = VEP_E_ENCODER;
+        goto done;
+      }
+      // Cover: scale to fill both sides, centre, crop the rest. Row 0 of
+      // the buffer is the top of the picture.
+      double scale = MAX(target_width / image_width,
+                         target_height / image_height);
+      double drawn_width = image_width * scale;
+      double drawn_height = image_height * scale;
+      CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+      CGContextDrawImage(context,
+                         CGRectMake((target_width - drawn_width) / 2,
+                                    (target_height - drawn_height) / 2,
+                                    drawn_width, drawn_height),
+                         image);
+      CGContextRelease(context);
+    }
+  done:
+    if (image != NULL) CGImageRelease(image);
+    if (source != NULL) CFRelease(source);
+    if (out_width != NULL) *out_width = pixels != NULL ? (int32_t)target_width : 0;
+    if (out_height != NULL) *out_height = pixels != NULL ? (int32_t)target_height : 0;
+    if (out_code != NULL) *out_code = code;
+    return pixels;
+  }
 }

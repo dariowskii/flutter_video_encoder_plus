@@ -1301,3 +1301,15 @@ const char* vep_encoder_error(vep_encoder* e) {
   if (e == NULL) return "";
   return e->error;
 }
+
+uint8_t* vep_image_load(const char* path, int32_t width, int32_t height,
+                        int32_t* out_width, int32_t* out_height,
+                        int32_t* out_code) {
+  (void)path;
+  (void)width;
+  (void)height;
+  if (out_width != NULL) *out_width = 0;
+  if (out_height != NULL) *out_height = 0;
+  if (out_code != NULL) *out_code = VEP_E_UNSUPPORTED;
+  return NULL;
+}
