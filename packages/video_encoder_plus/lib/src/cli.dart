@@ -35,7 +35,8 @@ ArgParser cliParser() => ArgParser()
     'images',
     help:
         'A folder, or a pattern like "frames/*.png": one picture per '
-        'frame at --fps, in name order.',
+        'frame at --fps, in name order (zero-pad the numbers: frame002.png '
+        'comes before frame010.png, frame2.png after frame10.png).',
   )
   ..addFlag(
     'raw',
@@ -128,6 +129,10 @@ Future<int> runCli(
   } on VideoEncoderException catch (error) {
     out.writeln('error (${error.code.name}): ${error.message}');
     return exitFailure;
+  } on Exception catch (error) {
+    // Files that cannot be read or written, a closed stdin, and the like.
+    out.writeln('error: $error');
+    return exitFailure;
   }
 }
 
@@ -179,6 +184,12 @@ Future<int> _run(
   }
   if (options.option('duration') case final text?) {
     end = _seconds(text, 'duration');
+    if (frames != null && end <= frames.last.at) {
+      throw _UsageError(
+        '--duration must be after the last picture starts '
+        '(${_secondsText(frames.last.at)} s)',
+      );
+    }
   }
 
   // Without --size, the first picture sets it (rounded down to even).
@@ -255,6 +266,14 @@ Future<int> _run(
         await encoder.addFrame(rgba, at: _frameTime(count, fps));
         progress(++count, null);
       }
+      final lastAt = _frameTime(count - 1, fps);
+      if (count > 0 && end != null && end <= lastAt) {
+        await encoder.cancel();
+        throw _UsageError(
+          '--duration must be after the last frame starts '
+          '(${_secondsText(lastAt)} s)',
+        );
+      }
       end ??= _frameTime(count, fps);
     }
     if (terminal && !quiet) stderr.writeln();
@@ -269,10 +288,9 @@ Future<int> _run(
     }
     await encoder.finish(end: end);
     if (!quiet) {
-      final seconds = (end!.inMicroseconds / 1e6).toStringAsFixed(2);
       out.writeln(
         'wrote $output: ${size.width}x${size.height}, $count frames, '
-        '$seconds s',
+        '${_secondsText(end!)} s',
       );
     }
     return 0;
@@ -288,6 +306,9 @@ Future<int> _run(
     await interrupt.cancel();
   }
 }
+
+String _secondsText(Duration time) =>
+    (time.inMicroseconds / 1e6).toStringAsFixed(2);
 
 Duration _frameTime(int index, int fps) =>
     Duration(microseconds: index * Duration.microsecondsPerSecond ~/ fps);

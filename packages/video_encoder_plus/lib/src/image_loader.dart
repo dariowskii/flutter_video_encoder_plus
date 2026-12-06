@@ -3,9 +3,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:video_encoder_plus/src/config.dart';
 import 'package:video_encoder_plus/src/encoder.dart';
+import 'package:video_encoder_plus/src/ffmpeg/ffmpeg_encoder.dart';
 import 'package:video_encoder_plus/src/ffmpeg/ffmpeg_tool.dart';
 import 'package:video_encoder_plus/src/native/bindings.dart';
+import 'package:video_encoder_plus/src/native/codes.dart';
 
 /// An image decoded to premultiplied RGBA, row 0 at the top.
 typedef DecodedImage = ({int width, int height, Uint8List rgba});
@@ -14,7 +17,8 @@ typedef DecodedImage = ({int width, int height, Uint8List rgba});
 abstract final class ImageLoader() {
   /// Decodes [path] with its EXIF orientation applied. With [width] and
   /// [height] the picture is scaled to cover that size and centred (the
-  /// overflow is cropped); with 0 it keeps its own size.
+  /// overflow is cropped); with 0 it keeps its own size, scaled down to
+  /// fit [maxVideoDimension]. Larger sizes are refused.
   ///
   /// Uses ImageIO on Apple platforms, unless [backend] is
   /// [EncoderBackend.ffmpeg]; a system ffmpeg elsewhere.
@@ -24,6 +28,15 @@ abstract final class ImageLoader() {
     int height = 0,
     EncoderBackend backend = .auto,
   }) async {
+    if (width < 0 ||
+        height < 0 ||
+        width > maxVideoDimension ||
+        height > maxVideoDimension) {
+      throw VideoEncoderException(
+        .argument,
+        'picture size must be 0 to $maxVideoDimension (got ${width}x$height)',
+      );
+    }
     final apple = Platform.isMacOS || Platform.isIOS;
     if (apple && backend != .ffmpeg) return _native(path, width, height);
     if (backend == .native) {
@@ -50,9 +63,10 @@ abstract final class ImageLoader() {
         outCode,
       );
       if (pixels == nullptr) {
+        final code = errorCodeOf(outCode.value);
         throw VideoEncoderException(
-          VideoEncoderErrorCode.of(outCode.value),
-          'cannot decode $path',
+          code,
+          code == .io ? 'cannot read $path' : 'cannot decode $path',
         );
       }
       final bytes = outWidth.value * outHeight.value * 4;
@@ -80,9 +94,11 @@ abstract final class ImageLoader() {
       '-loglevel',
       'error',
       '-nostdin',
+      ...ffmpegInputProtocols,
       '-i',
-      path,
-      if (width > 0 && height > 0) ...['-vf', _cover(width, height)],
+      ffmpegFile(path),
+      '-vf',
+      if (width > 0 && height > 0) _cover(width, height) else _fit,
       '-frames:v',
       '1',
       '-f',
@@ -115,6 +131,11 @@ abstract final class ImageLoader() {
     }
     return (width: header.width, height: header.height, rgba: rgba);
   }
+
+  // Own size, scaled down to fit the largest accepted dimension.
+  static const _fit =
+      "scale=w='min(iw,$maxVideoDimension)':h='min(ih,$maxVideoDimension)'"
+      ':force_original_aspect_ratio=decrease';
 
   static String _cover(int width, int height) =>
       'scale=$width:$height:force_original_aspect_ratio=increase,'

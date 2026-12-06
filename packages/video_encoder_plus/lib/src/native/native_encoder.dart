@@ -6,6 +6,14 @@ import 'package:ffi/ffi.dart';
 import 'package:video_encoder_plus/src/config.dart';
 import 'package:video_encoder_plus/src/encoder.dart';
 import 'package:video_encoder_plus/src/native/bindings.dart';
+import 'package:video_encoder_plus/src/native/codes.dart';
+import 'package:video_encoder_plus/src/timing.dart';
+
+/// How a native encoder ended.
+enum _Outcome() {
+  finished,
+  cancelled,
+}
 
 /// [VideoEncoder] on the platform's own encoder, through FFI.
 final class NativeVideoEncoder._(
@@ -18,16 +26,22 @@ final class NativeVideoEncoder._(
   /// Wraps an opened native encoder.
   this {
     _finalizer.attach(this, _handle.cast(), detach: this);
+    // A failure may arrive while nobody awaits the end (the caller is
+    // still adding frames): keep it from being an unhandled error. It is
+    // stored and thrown by the next call.
+    _done.future.ignore();
   }
 
   /// Opens a native encoder; [VideoEncoder.open] has checked the
-  /// arguments.
+  /// arguments. [testFailFrame] > 0 makes the encoder fail when that
+  /// frame (1 = the first) is written: tests only.
   factory open({
     required String path,
     required EncoderConfig config,
     required String? audioFile,
     required int slots,
     int flags = 0,
+    int testFailFrame = 0,
   }) {
     if (vep_abi_version() != vepAbiVersion ||
         vep_config_size() != sizeOf<VepConfig>()) {
@@ -53,14 +67,17 @@ final class NativeVideoEncoder._(
         ..bitrate = config.bitrate
         ..keyframe_interval_ms = config.keyframeInterval.inMilliseconds
         ..frame_rate = config.frameRate
-        ..timescale = config.timescale
+        ..timescale = encoderTimescale
         ..slots = slots
         ..alpha = config.alpha ? 1 : 0
         ..flags = flags
+        ..test_fail_frame = testFailFrame
         ..audio_sample_rate = config.audio?.sampleRate ?? 0
         ..audio_channels = config.audio?.channels ?? 0
         ..audio_bitrate = config.audio?.bitrate ?? 0;
       final outCode = arena<Int32>();
+      const errorCapacity = 256;
+      final outError = arena<Uint8>(errorCapacity).cast<Utf8>();
       final handle = vep_encoder_open(
         path.toNativeUtf8(allocator: arena),
         arena<VepConfig>()..ref = native,
@@ -68,12 +85,16 @@ final class NativeVideoEncoder._(
         0,
         callable.nativeFunction,
         outCode,
+        outError,
+        errorCapacity,
       );
       if (handle == nullptr) {
         callable.close();
+        final why = outError.toDartString();
         throw VideoEncoderException(
-          VideoEncoderErrorCode.of(outCode.value),
-          'cannot open the encoder for $path',
+          errorCodeOf(outCode.value),
+          'cannot open the encoder for $path: '
+          '${why.isEmpty ? 'refused' : why}',
         );
       }
       final width = arena<Int32>();
@@ -97,15 +118,16 @@ final class NativeVideoEncoder._(
     ),
   );
 
-  final _done = Completer<void>();
+  final _done = Completer<_Outcome>();
   Completer<void>? _slot;
   var _closed = false;
+  VideoEncoderException? _failure;
+
+  // Caller side: the last frame time given, and its tick.
+  Duration? _lastAt;
+  int? _lastTick;
 
   int get _frameBytes => config.width * config.height * 4;
-
-  int _ticks(Duration time) =>
-      (time.inMicroseconds * config.timescale / Duration.microsecondsPerSecond)
-          .round();
 
   void _onEvent(int event, int code, int value) {
     switch (event) {
@@ -113,15 +135,18 @@ final class NativeVideoEncoder._(
         final slot = _slot;
         _slot = null;
         slot?.complete();
-      case vepEventFinished || vepEventCancelled:
+      case vepEventFinished:
         _release();
-        _done.complete();
+        _done.complete(.finished);
+      case vepEventCancelled:
+        _release();
+        _done.complete(.cancelled);
       case vepEventFailed:
         final message = vep_encoder_error(_handle).toDartString();
+        final failure = VideoEncoderException(errorCodeOf(code), message);
+        _failure = failure;
         _release();
-        _done.completeError(
-          VideoEncoderException(VideoEncoderErrorCode.of(code), message),
-        );
+        _done.completeError(failure);
     }
   }
 
@@ -137,12 +162,32 @@ final class NativeVideoEncoder._(
     slot?.complete();
   }
 
-  void _check(int code) {
+  // The reason the encoder cannot take calls any more.
+  Never _throwClosed() {
+    throw _failure ??
+        const VideoEncoderException(
+          .state,
+          'the encoder is finished, cancelled or failed',
+        );
+  }
+
+  Future<void> _check(int code) async {
     if (code == vepOk) return;
-    final message = code == vepErrorState
-        ? 'the encoder is finished, cancelled or failed'
-        : 'the encoder refused the call';
-    throw VideoEncoderException(VideoEncoderErrorCode.of(code), message);
+    if (code == vepErrorState) {
+      // The encoder has already stopped: finished, cancelled or failed.
+      // Its event may still be on its way; wait for it, so a failure is
+      // thrown as itself and not as a bare state error.
+      try {
+        await _done.future;
+      } on VideoEncoderException {
+        // Stored in _failure.
+      }
+      _throwClosed();
+    }
+    throw VideoEncoderException(
+      errorCodeOf(code),
+      'the encoder refused the call',
+    );
   }
 
   @override
@@ -153,11 +198,31 @@ final class NativeVideoEncoder._(
         'frame has ${rgba.length} bytes, expected $_frameBytes',
       );
     }
-    final pts = _ticks(at);
+    if (_closed) _throwClosed();
+    if (at.isNegative) {
+      throw VideoEncoderException(.argument, 'frame time $at is negative');
+    }
+    final lastAt = _lastAt;
+    if (lastAt != null && at <= lastAt) {
+      throw VideoEncoderException(
+        .argument,
+        'frame times must increase (got $at after $lastAt)',
+      );
+    }
+    // The first frame starts the video, at zero.
+    final tick = lastAt == null ? 0 : ticksOf(at);
+    if (_lastTick case final last? when tick <= last) {
+      throw VideoEncoderException(
+        .argument,
+        'frames at $lastAt and $at are closer than 1/$encoderTimescale s',
+      );
+    }
+    _lastAt = at;
+    _lastTick = tick;
     while (true) {
-      if (_closed) _check(vepErrorState);
-      final code = vep_encoder_append(_handle, rgba.address, pts);
-      if (code != vepErrorBusy) return _check(code);
+      if (_closed) _throwClosed();
+      final code = vep_encoder_append(_handle, rgba.address, tick);
+      if (code != vepErrorBusy) return await _check(code);
       final slot = _slot ??= Completer<void>();
       await slot.future;
     }
@@ -178,8 +243,8 @@ final class NativeVideoEncoder._(
         '${samples.length} samples do not split into $channels channels',
       );
     }
-    if (_closed) _check(vepErrorState);
-    _check(
+    if (_closed) _throwClosed();
+    await _check(
       vep_encoder_append_audio(
         _handle,
         samples.address,
@@ -190,9 +255,15 @@ final class NativeVideoEncoder._(
 
   @override
   Future<String> finish({Duration? end}) async {
-    if (_closed) _check(vepErrorState);
-    _check(vep_encoder_finish(_handle, end == null ? -1 : _ticks(end)));
-    await _done.future;
+    if (_closed) _throwClosed();
+    await _check(vep_encoder_finish(_handle, end == null ? -1 : ticksOf(end)));
+    final outcome = await _done.future;
+    if (outcome == .cancelled) {
+      throw const VideoEncoderException(
+        .state,
+        'cancelled before the file was finished',
+      );
+    }
     return path;
   }
 

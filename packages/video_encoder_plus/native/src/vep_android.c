@@ -49,13 +49,32 @@
 
 const char* vep_backend(void) { return "android"; }
 
+// Below API 26 vep_encoder_open refuses every size (no input surface),
+// so the probe does too; above, it configures an encoder at the size.
 int32_t vep_h264_probe(int32_t width, int32_t height) {
-  (void)width;
-  (void)height;
-  AMediaCodec* codec = AMediaCodec_createEncoderByType("video/avc");
-  if (codec == NULL) return 0;
-  AMediaCodec_delete(codec);
-  return 1;
+  if (__builtin_available(android 26, *)) {
+    if (width <= 0 || height <= 0 || width > VEP_MAX_DIMENSION ||
+        height > VEP_MAX_DIMENSION) {
+      return 0;
+    }
+    AMediaCodec* codec = AMediaCodec_createEncoderByType("video/avc");
+    if (codec == NULL) return 0;
+    AMediaFormat* format = AMediaFormat_new();
+    AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, "video/avc");
+    AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, width);
+    AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, height);
+    AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_COLOR_FORMAT,
+                          0x7F000789);  // COLOR_FormatSurface
+    AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_BIT_RATE, 4000000);
+    AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_FRAME_RATE, 30);
+    AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_I_FRAME_INTERVAL, 1);
+    media_status_t status = AMediaCodec_configure(
+        codec, format, NULL, NULL, AMEDIACODEC_CONFIGURE_FLAG_ENCODE);
+    AMediaFormat_delete(format);
+    AMediaCodec_delete(codec);
+    return status == AMEDIA_OK ? 1 : 0;
+  }
+  return 0;
 }
 
 int32_t vep_rgba_to_bgra(const uint8_t* src, uint8_t* dst, int32_t width,
@@ -100,6 +119,7 @@ struct vep_encoder {
   vep_callback callback;
   char* path;
   int fd;
+  bool created;  // the file at path was opened (and truncated) by us
 
   AMediaCodec* codec;
   AMediaMuxer* muxer;
@@ -127,7 +147,10 @@ struct vep_encoder {
   pthread_cond_t wake;
   ring jobs;
   atomic_int state;
-  atomic_bool abandoned;
+  // Under notify_lock: set by vep_encoder_destroy, after which the
+  // callback (a Dart NativeCallable that may be closed) is never called.
+  pthread_mutex_t notify_lock;
+  bool abandoned;
   bool terminal;      // under lock: terminal event reported
   bool worker_frees;  // under lock: worker frees the encoder on exit
 
@@ -165,6 +188,7 @@ struct vep_encoder {
   // Worker only.
   int64_t last_pts, last_delta;
   bool has_frame;
+  int32_t frames_written;
 
   char error[256];
 };
@@ -175,6 +199,15 @@ static int64_t ticks_to_ns(const vep_config* c, int64_t pts) {
 
 static void set_error(vep_encoder* e, const char* message) {
   snprintf(e->error, sizeof(e->error), "%s", message);
+}
+
+// Calls back unless the encoder was abandoned. The check and the call are
+// one step under the lock, so destroy cannot slip between them.
+static void notify(vep_encoder* e, int32_t event, int32_t code,
+                   int64_t value) {
+  pthread_mutex_lock(&e->notify_lock);
+  if (!e->abandoned) e->callback(e->user, event, code, value);
+  pthread_mutex_unlock(&e->notify_lock);
 }
 
 // ---- EGL / GLES ---------------------------------------------------------------
@@ -513,13 +546,7 @@ static AMediaCodec* create_aac(int32_t rate, int32_t channels,
 // output. NULL for a rate AAC has no index for (then the encoder's own
 // format is waited for).
 static AMediaFormat* aac_track_format(int32_t rate, int32_t channels) {
-  static const int32_t kRates[] = {96000, 88200, 64000, 48000, 44100,
-                                   32000, 24000, 22050, 16000, 12000,
-                                   11025, 8000,  7350};
-  int index = -1;
-  for (int i = 0; i < 13; i++) {
-    if (kRates[i] == rate) index = i;
-  }
+  int index = vep_aac_rate_index(rate);
   if (index < 0) return NULL;
   // 5 bits object type (2: LC), 4 bits rate index, 4 bits channels.
   uint8_t config[2] = {(uint8_t)((2 << 3) | (index >> 1)),
@@ -918,16 +945,6 @@ static int32_t configure(vep_encoder* e) {
     set_error(e, "cannot start the encoder");
     return VEP_E_ENCODER;
   }
-  e->fd = open(e->path, O_CREAT | O_TRUNC | O_RDWR, 0644);
-  if (e->fd < 0) {
-    set_error(e, strerror(errno));
-    return VEP_E_IO;
-  }
-  e->muxer = AMediaMuxer_new(e->fd, AMEDIAMUXER_OUTPUT_FORMAT_MPEG_4);
-  if (e->muxer == NULL) {
-    set_error(e, "cannot create the muxer");
-    return VEP_E_IO;
-  }
   if (!egl_setup(e)) {
     set_error(e, "cannot set up EGL on the encoder's surface");
     return VEP_E_ENCODER;
@@ -944,7 +961,21 @@ static int32_t configure(vep_encoder* e) {
     e->audio_mode = AUDIO_PCM;
     e->audio_format = aac_track_format(e->audio_rate, e->audio_channels);
   } else if (e->audio_path != NULL) {
-    return open_audio_file(e);
+    int32_t code = open_audio_file(e);
+    if (code != VEP_OK) return code;
+  }
+  // Everything was accepted: only now replace the file at path, so a
+  // refused open leaves it alone.
+  e->fd = open(e->path, O_CREAT | O_TRUNC | O_RDWR, 0644);
+  if (e->fd < 0) {
+    set_error(e, strerror(errno));
+    return VEP_E_IO;
+  }
+  e->created = true;
+  e->muxer = AMediaMuxer_new(e->fd, AMEDIAMUXER_OUTPUT_FORMAT_MPEG_4);
+  if (e->muxer == NULL) {
+    set_error(e, "cannot create the muxer");
+    return VEP_E_IO;
   }
   return VEP_OK;
 }
@@ -966,7 +997,7 @@ static void terminate(vep_encoder* e, int32_t event, int32_t code) {
   pthread_mutex_lock(&e->lock);
   e->terminal = true;
   pthread_mutex_unlock(&e->lock);
-  if (!atomic_load(&e->abandoned)) e->callback(e->user, event, code, 0);
+  notify(e, event, code, 0);
 }
 
 static void fail(vep_encoder* e, int32_t code) {
@@ -978,9 +1009,14 @@ static void write_frame(vep_encoder* e, int slot, int64_t pts) {
                   GL_RGBA, GL_UNSIGNED_BYTE, e->slots[slot]);
   // glTexSubImage2D has copied the pixels: the slot is free again.
   give_back_slot(e, slot);
-  if (!atomic_load(&e->abandoned) && atomic_load(&e->state) != STATE_DONE) {
-    e->callback(e->user, VEP_EVENT_SLOT_FREE, VEP_OK,
-                vep_encoder_free_slots(e));
+  if (atomic_load(&e->state) != STATE_DONE) {
+    notify(e, VEP_EVENT_SLOT_FREE, VEP_OK, vep_encoder_free_slots(e));
+  }
+  if (e->config.test_fail_frame > 0 &&
+      ++e->frames_written == e->config.test_fail_frame) {
+    set_error(e, "failure forced by test_fail_frame");
+    fail(e, VEP_E_ENCODER);
+    return;
   }
   if (!drain(e, false) || !draw(e, pts) || !drain(e, false)) {
     if (e->error[0] == 0) set_error(e, "cannot draw the frame");
@@ -1038,6 +1074,15 @@ static void finish_at(vep_encoder* e, int64_t end_pts) {
     fail(e, VEP_E_ENCODER);
     return;
   }
+  // MediaMuxer writes the index (moov) on stop: a full disk shows here,
+  // and must not be reported as a finished file.
+  media_status_t stopped = AMediaMuxer_stop(e->muxer);
+  e->muxing = false;
+  if (stopped != AMEDIA_OK) {
+    set_error(e, "cannot finish the file (is the disk full?)");
+    fail(e, VEP_E_IO);
+    return;
+  }
   terminate(e, VEP_EVENT_FINISHED, VEP_OK);
 }
 
@@ -1052,6 +1097,7 @@ static void encoder_free(vep_encoder* e) {
   free(e->pcm.data);
   free(e->pending);
   pthread_mutex_destroy(&e->lock);
+  pthread_mutex_destroy(&e->notify_lock);
   pthread_cond_destroy(&e->wake);
   pthread_cond_destroy(&e->opened);
   free(e);
@@ -1062,7 +1108,9 @@ static void* worker_main(void* argument) {
   int32_t code = configure(e);
   if (code != VEP_OK) {
     release_media(e, false);
-    unlink(e->path);
+    // Only a file this open created or truncated; never one it refused
+    // to touch.
+    if (e->created) unlink(e->path);
   }
   pthread_mutex_lock(&e->lock);
   e->open_code = code;
@@ -1140,16 +1188,21 @@ static void push(vep_encoder* e, job item) {
 
 vep_encoder* vep_encoder_open(const char* path, const vep_config* config,
                               const char* audio_path, int64_t user,
-                              vep_callback callback, int32_t* out_code) {
+                              vep_callback callback, int32_t* out_code,
+                              char* out_error, int32_t error_capacity) {
   int32_t code = vep_check_config(config);
+  const char* why = "invalid settings";
   if (code == VEP_OK && (path == NULL || callback == NULL)) {
     code = VEP_E_ARGUMENT;
+    why = "no path or no callback";
   }
   if (code == VEP_OK && audio_path != NULL && config->audio_sample_rate > 0) {
-    code = VEP_E_ARGUMENT;  // one audio source
+    code = VEP_E_ARGUMENT;
+    why = "an audio file and PCM audio cannot be combined";
   }
   if (code != VEP_OK) {
     if (out_code != NULL) *out_code = code;
+    vep_set_message(out_error, error_capacity, why);
     return NULL;
   }
 
@@ -1180,14 +1233,17 @@ vep_encoder* vep_encoder_open(const char* path, const vep_config* config,
   e->jobs.capacity = config->slots + 2;
   e->jobs.items = calloc(e->jobs.capacity, sizeof(job));
   atomic_init(&e->state, STATE_OPEN);
-  atomic_init(&e->abandoned, false);
+  e->abandoned = false;
   pthread_mutex_init(&e->lock, NULL);
+  pthread_mutex_init(&e->notify_lock, NULL);
   pthread_cond_init(&e->wake, NULL);
   pthread_cond_init(&e->opened, NULL);
 
   if (!allocated || pthread_create(&e->worker, NULL, worker_main, e) != 0) {
     encoder_free(e);
     if (out_code != NULL) *out_code = VEP_E_ENCODER;
+    vep_set_message(out_error, error_capacity,
+                    "cannot allocate frame buffers or start the worker");
     return NULL;
   }
   pthread_mutex_lock(&e->lock);
@@ -1197,11 +1253,13 @@ vep_encoder* vep_encoder_open(const char* path, const vep_config* config,
   if (code != VEP_OK) {
     LOGE("open failed: %s", e->error);
     pthread_join(e->worker, NULL);
+    vep_set_message(out_error, error_capacity, e->error);
     encoder_free(e);
     if (out_code != NULL) *out_code = code;
     return NULL;
   }
   if (out_code != NULL) *out_code = VEP_OK;
+  vep_set_message(out_error, error_capacity, "");
   return e;
 }
 
@@ -1266,27 +1324,41 @@ int32_t vep_encoder_finish(vep_encoder* e, int64_t end_pts) {
   return VEP_OK;
 }
 
+// Moves an open or finishing encoder to CANCELLING, atomically: a plain
+// load-then-store could turn DONE back into CANCELLING, and the worker
+// would then delete a file that was just finished. True if this call made
+// the move.
+static bool begin_cancel(vep_encoder* e) {
+  int state = atomic_load(&e->state);
+  while (state == STATE_OPEN || state == STATE_FINISHING) {
+    if (atomic_compare_exchange_weak(&e->state, &state, STATE_CANCELLING)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void vep_encoder_cancel(vep_encoder* e) {
   if (e == NULL) return;
-  int state = atomic_load(&e->state);
-  if (state == STATE_DONE || state == STATE_CANCELLING) return;
-  atomic_store(&e->state, STATE_CANCELLING);
-  push(e, (job){.type = JOB_CANCEL});
+  if (begin_cancel(e)) push(e, (job){.type = JOB_CANCEL});
 }
 
 void vep_encoder_destroy(vep_encoder* e) {
   if (e == NULL) return;
   pthread_t worker = e->worker;
+  // From here on nobody listens (e.g. the Dart isolate is gone): never
+  // call back again.
+  pthread_mutex_lock(&e->notify_lock);
+  e->abandoned = true;
+  pthread_mutex_unlock(&e->notify_lock);
   pthread_mutex_lock(&e->lock);
   bool terminal = e->terminal;
   if (!terminal) {
-    // Nobody listens any more (e.g. the Dart isolate is gone): drop the
-    // file without calling back; the worker frees the encoder on exit.
-    // All of it under the lock: once it is released, e may be freed.
+    // Drop the file if it is still open or finishing; the worker frees
+    // the encoder on exit. All of it under the lock: once it is released,
+    // e may be freed.
     e->worker_frees = true;
-    atomic_store(&e->abandoned, true);
-    atomic_store(&e->state, STATE_CANCELLING);
-    push_locked(e, (job){.type = JOB_CANCEL});
+    if (begin_cancel(e)) push_locked(e, (job){.type = JOB_CANCEL});
   }
   pthread_mutex_unlock(&e->lock);
   if (terminal) {

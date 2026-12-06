@@ -81,38 +81,62 @@ abstract final class Matroska() {
     required Uint8List data,
     int? durationUs,
   }) {
-    // Track number, 16-bit time relative to the cluster (0), flags.
-    final head = [0x80 | track, 0, 0, if (durationUs == null) 0x80 else 0];
-    final body = durationUs == null
-        ? _frame(0xA3, head, data) // SimpleBlock, keyframe
-        : _element(0xA0, [
-            // BlockGroup: Block + BlockDuration
-            ..._frame(0xA1, head, data),
-            ..._uint(0x9B, durationUs),
-          ]);
-    final time = _uint(0xE7, timeUs); // Cluster timestamp
-    final out = BytesBuilder(copy: false)
-      ..add(_id(0x1F43B675))
-      ..add(_size(time.length + body.length))
-      ..add(time)
-      ..add(body);
+    final out = BytesBuilder(copy: false);
+    blockParts(
+      track: track,
+      timeUs: timeUs,
+      data: data,
+      durationUs: durationUs,
+    ).forEach(out.add);
     return out.takeBytes();
   }
 
-  static List<int> _frame(int id, List<int> head, Uint8List data) {
-    final out = BytesBuilder(copy: false)
-      ..add(_id(id))
-      ..add(_size(head.length + data.length))
-      ..add(head)
-      ..add(data);
-    return out.takeBytes();
+  /// [block] as the bytes before [data], [data] itself, and the bytes
+  /// after it, so a large frame can be written without being copied.
+  static List<Uint8List> blockParts({
+    required int track,
+    required int timeUs,
+    required Uint8List data,
+    int? durationUs,
+  }) {
+    // Track number, 16-bit time relative to the cluster (0), flags.
+    final head = [0x80 | track, 0, 0, if (durationUs == null) 0x80 else 0];
+    final frameSize = head.length + data.length;
+    // SimpleBlock (keyframe), or a BlockGroup: Block + BlockDuration.
+    final blockId = durationUs == null ? 0xA3 : 0xA1;
+    final frameHead = [...encodeId(blockId), ...encodeSize(frameSize), ...head];
+    final after = durationUs == null ? const <int>[] : _uint(0x9B, durationUs);
+    final List<int> before;
+    final int bodySize;
+    if (durationUs == null) {
+      before = frameHead;
+      bodySize = frameHead.length + data.length;
+    } else {
+      final groupSize = frameHead.length + data.length + after.length;
+      before = [...encodeId(0xA0), ...encodeSize(groupSize), ...frameHead];
+      bodySize = before.length + data.length + after.length;
+    }
+    final time = _uint(0xE7, timeUs); // Cluster timestamp
+    return [
+      Uint8List.fromList([
+        ...encodeId(0x1F43B675),
+        ...encodeSize(time.length + bodySize),
+        ...time,
+        ...before,
+      ]),
+      data,
+      Uint8List.fromList(after),
+    ];
   }
 
   static List<int> _element(int id, List<int> payload) => [
-    ..._id(id),
-    ..._size(payload.length),
+    ...encodeId(id),
+    ...encodeSize(payload.length),
     ...payload,
   ];
+
+  /// An unsigned integer element, big-endian in as few bytes as needed.
+  static List<int> uintElement(int id, int value) => _uint(id, value);
 
   static List<int> _uint(int id, int value) {
     final bytes = <int>[];
@@ -127,13 +151,16 @@ abstract final class Matroska() {
   static List<int> _string(int id, String value) =>
       _element(id, value.codeUnits);
 
-  static List<int> _id(int id) => [
+  /// An EBML element ID, as its bytes.
+  static List<int> encodeId(int id) => [
     for (var shift = (id.bitLength - 1) ~/ 8 * 8; shift >= 0; shift -= 8)
       (id >> shift) & 0xFF,
   ];
 
-  // EBML variable-size integer: the length marker, then the value.
-  static List<int> _size(int value) {
+  /// An EBML variable-size integer: the length marker, then the value.
+  /// All-ones values are reserved (unknown size), so they take a byte
+  /// more.
+  static List<int> encodeSize(int value) {
     var length = 1;
     while (value >= (1 << (7 * length)) - 1) {
       length++;

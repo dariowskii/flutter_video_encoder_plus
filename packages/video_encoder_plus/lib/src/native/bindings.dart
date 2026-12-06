@@ -9,7 +9,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 /// C ABI version these bindings match.
-const vepAbiVersion = 3;
+const vepAbiVersion = 4;
 
 // Flags (tests only).
 const vepFlagForceAlign = 1;
@@ -57,6 +57,8 @@ final class VepConfig extends Struct {
   @Int32()
   external int flags;
   @Int32()
+  external int test_fail_frame;
+  @Int32()
   external int audio_sample_rate;
   @Int32()
   external int audio_channels;
@@ -88,6 +90,8 @@ external int vep_h264_probe(int width, int height);
     Int64,
     Pointer<NativeFunction<VepCallback>>,
     Pointer<Int32>,
+    Pointer<Utf8>,
+    Int32,
   )
 >()
 external Pointer<VepEncoder> vep_encoder_open(
@@ -97,6 +101,8 @@ external Pointer<VepEncoder> vep_encoder_open(
   int user,
   Pointer<NativeFunction<VepCallback>> callback,
   Pointer<Int32> outCode,
+  Pointer<Utf8> outError,
+  int errorCapacity,
 );
 
 @Native<Int32 Function(Pointer<VepEncoder>, Pointer<Uint8>, Int64)>(

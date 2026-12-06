@@ -7,6 +7,17 @@ import 'package:video_encoder_plus/src/config.dart';
 import 'package:video_encoder_plus/src/encoder.dart';
 import 'package:video_encoder_plus/src/ffmpeg/ffmpeg_tool.dart';
 import 'package:video_encoder_plus/src/ffmpeg/matroska.dart';
+import 'package:video_encoder_plus/src/timing.dart';
+
+/// [path] as an argument ffmpeg reads as a local file and nothing else:
+/// absolute, and with the `file:` protocol named, so a name that starts
+/// with `-` is not taken for an option and one with a `:` is not taken
+/// for another protocol.
+String ffmpegFile(String path) => 'file:${File(path).absolute.path}';
+
+/// Inputs may only use these protocols: a file that is really a playlist
+/// cannot make ffmpeg fetch URLs (it can still name other local files).
+const ffmpegInputProtocols = ['-protocol_whitelist', 'file,pipe'];
 
 /// [VideoEncoder] on a system `ffmpeg` process, for desktops without a
 /// native backend (Windows, Linux), or when asked for.
@@ -17,6 +28,10 @@ import 'package:video_encoder_plus/src/ffmpeg/matroska.dart';
 /// length. Audio is written only up to the video already written, so
 /// the end of the video can cut it. The audio of a file is decoded to
 /// PCM by a second ffmpeg process, read as the video needs it.
+///
+/// Calls run one at a time, in order. [cancel] does not wait for them:
+/// it kills ffmpeg, and a call in flight then throws
+/// [VideoEncoderErrorCode.state].
 final class FfmpegVideoEncoder._(
   @override final String path,
   @override final EncoderConfig config,
@@ -76,6 +91,13 @@ final class FfmpegVideoEncoder._(
     }
     _PcmReader? file;
     if (audioFile != null) file = await _PcmReader.open(tool, audioFile);
+    // ffmpeg would replace the file only when it starts writing; remove
+    // it now, as the native backends do once the settings are accepted.
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      // Nothing there.
+    }
     final audio = switch (config.audio) {
       final AudioConfig a => (sampleRate: a.sampleRate, channels: a.channels),
       null when file != null => fileAudio,
@@ -92,9 +114,9 @@ final class FfmpegVideoEncoder._(
       throw VideoEncoderException(.encoder, 'cannot start ffmpeg: $error');
     }
     final encoder = FfmpegVideoEncoder._(path, config, process, audio, file);
-    await encoder._write(
+    await encoder._write([
       Matroska.header(width: config.width, height: config.height, audio: audio),
-    );
+    ]);
     return encoder;
   }
 
@@ -120,6 +142,8 @@ final class FfmpegVideoEncoder._(
       '-loglevel',
       'error',
       '-y',
+      '-nostdin',
+      ...ffmpegInputProtocols,
       '-f',
       'matroska',
       '-i',
@@ -129,8 +153,9 @@ final class FfmpegVideoEncoder._(
       if (audio) ...['-map', '0:a:0'],
       '-c:v',
       video,
+      // x265 knows main, not high: HEVC is Main on every backend.
       '-profile:v',
-      config.profile.name,
+      if (config.codec == .hevc) 'main' else config.profile.name,
       '-b:v',
       '${config.bitrate}',
       // Keyframes by time, as on the native backends; -g only caps them.
@@ -143,7 +168,7 @@ final class FfmpegVideoEncoder._(
       '-fps_mode',
       'passthrough',
       '-video_track_timescale',
-      '${config.timescale}',
+      '$encoderTimescale',
       if (config.codec == .hevc) ...[
         '-tag:v',
         'hvc1', // plays on Apple devices
@@ -158,7 +183,7 @@ final class FfmpegVideoEncoder._(
       ],
       '-f',
       format,
-      path,
+      ffmpegFile(path),
     ];
   }
 
@@ -169,11 +194,15 @@ final class FfmpegVideoEncoder._(
   final _log = <String>[];
   Future<void> _queue = Future.value();
   var _closed = false;
+  var _cancelled = false;
+  VideoEncoderException? _failure;
 
   // The frame not yet written: it lasts until the next one or the end.
   Uint8List? _held;
   var _heldUs = 0;
   int? _lastUs;
+  int? _lastTick;
+  var _sentFirst = false;
 
   // PCM given to addAudio and not yet written, from _pendingOffset
   // samples into the first chunk.
@@ -191,31 +220,44 @@ final class FfmpegVideoEncoder._(
     return result;
   }
 
+  static const _cancelledError = VideoEncoderException(
+    .state,
+    'cancelled before the file was finished',
+  );
+
   void _checkOpen() {
+    if (_cancelled) throw _cancelledError;
     if (_closed) {
-      throw const VideoEncoderException(
-        .state,
-        'the encoder is finished, cancelled or failed',
-      );
+      throw _failure ??
+          const VideoEncoderException(
+            .state,
+            'the encoder is finished, cancelled or failed',
+          );
     }
   }
 
-  Future<void> _write(List<int> bytes) async {
+  Future<void> _write(List<Uint8List> parts) async {
     try {
-      _process.stdin.add(bytes);
+      for (final part in parts) {
+        if (part.isNotEmpty) _process.stdin.add(part);
+      }
       await _process.stdin.flush();
     } on Object {
       throw await _failed();
     }
   }
 
-  // ffmpeg went away: wait for it, drop the file, explain.
+  // ffmpeg went away (or was killed by cancel): make sure it is gone,
+  // drop the file, explain.
   Future<VideoEncoderException> _failed() async {
+    if (_cancelled) return _cancelledError;
     _closed = true;
+    _process.kill(ProcessSignal.sigkill);
     final code = await _process.exitCode;
     await _file?.cancel();
     await _delete();
-    return VideoEncoderException(
+    if (_cancelled) return _cancelledError;
+    return _failure = VideoEncoderException(
       .encoder,
       'ffmpeg failed ($code): ${_log.join('\n')}',
     );
@@ -241,16 +283,32 @@ final class FfmpegVideoEncoder._(
     await _serial(() async {
       _checkOpen();
       final us = at.inMicroseconds;
-      if (us < 0 || (_lastUs != null && us <= _lastUs!)) {
+      if (us < 0) {
+        throw VideoEncoderException(.argument, 'frame time $at is negative');
+      }
+      if (_lastUs case final last? when us <= last) {
         throw VideoEncoderException(
           .argument,
-          'frame times must increase (got $at after $_lastUs µs)',
+          'frame times must increase (got $at after '
+          '${Duration(microseconds: last)})',
+        );
+      }
+      // The first frame starts the video, at zero. The MP4 or QuickTime
+      // file counts in encoderTimescale ticks: frames on the same tick
+      // would collide there.
+      final tick = _sentFirst ? ticksOf(at) : 0;
+      if (_lastTick case final lastTick? when tick <= lastTick) {
+        throw VideoEncoderException(
+          .argument,
+          'frames at ${Duration(microseconds: _lastUs!)} and $at are closer '
+          'than 1/$encoderTimescale s',
         );
       }
       _lastUs = us;
+      _lastTick = tick;
       if (_held case final held?) {
         await _write(
-          Matroska.block(
+          Matroska.blockParts(
             track: Matroska.videoTrack,
             timeUs: _heldUs,
             data: held,
@@ -258,8 +316,9 @@ final class FfmpegVideoEncoder._(
         );
       }
       _held = copy;
-      _heldUs = us;
-      await _pumpAudio(us);
+      _heldUs = _sentFirst ? us : 0;
+      _sentFirst = true;
+      await _pumpAudio(_heldUs);
     });
   }
 
@@ -308,7 +367,7 @@ final class FfmpegVideoEncoder._(
       if (samples.isEmpty) return;
       final frames = samples.length ~/ audio.channels;
       await _write(
-        Matroska.block(
+        Matroska.blockParts(
           track: Matroska.audioTrack,
           timeUs:
               _audioFrames * Duration.microsecondsPerSecond ~/ audio.sampleRate,
@@ -353,7 +412,7 @@ final class FfmpegVideoEncoder._(
         ? end.inMicroseconds
         : _heldUs + frameUs;
     await _write(
-      Matroska.block(
+      Matroska.blockParts(
         track: Matroska.videoTrack,
         timeUs: _heldUs,
         data: held,
@@ -376,21 +435,28 @@ final class FfmpegVideoEncoder._(
       // Reported below by the exit code.
     }
     final code = await _process.exitCode;
+    if (_cancelled) throw _cancelledError;
     if (code != 0) {
       await _delete();
-      throw VideoEncoderException(
+      throw _failure = VideoEncoderException(
         .encoder,
         'ffmpeg failed ($code): ${_log.join('\n')}',
       );
     }
+    _finished = true;
     return path;
   });
 
   @override
   Future<void> cancel() async {
-    if (_closed) return;
+    // After a finish that completed, or a failure, there is nothing to
+    // drop; while finish is pending, cancel wins and finish throws.
+    if (_cancelled || _finished || _failure != null) return;
+    _cancelled = true;
     await _abandon();
   }
+
+  var _finished = false;
 
   Future<void> _abandon() async {
     _closed = true;
@@ -429,23 +495,29 @@ final class _PcmReader._(final Process _process) {
     if (!File(file).existsSync()) {
       throw VideoEncoderException(.io, 'no such file: $file');
     }
-    final process = await Process.start(tool.executable, [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-nostdin',
-      '-i',
-      file,
-      '-map',
-      '0:a:0',
-      '-f',
-      's16le',
-      '-ac',
-      '${FfmpegVideoEncoder.fileAudio.channels}',
-      '-ar',
-      '${FfmpegVideoEncoder.fileAudio.sampleRate}',
-      'pipe:1',
-    ]);
+    final Process process;
+    try {
+      process = await Process.start(tool.executable, [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-nostdin',
+        ...ffmpegInputProtocols,
+        '-i',
+        ffmpegFile(file),
+        '-map',
+        '0:a:0',
+        '-f',
+        's16le',
+        '-ac',
+        '${FfmpegVideoEncoder.fileAudio.channels}',
+        '-ar',
+        '${FfmpegVideoEncoder.fileAudio.sampleRate}',
+        'pipe:1',
+      ]);
+    } on ProcessException catch (error) {
+      throw VideoEncoderException(.encoder, 'cannot start ffmpeg: $error');
+    }
     final reader = _PcmReader._(process);
     // Decoded audio, or an exit without any: no audio track (or not a
     // media file).
@@ -479,10 +551,12 @@ final class _PcmReader._(final Process _process) {
     }
   }
 
-  /// Up to [count] samples; fewer only at the end of the file.
+  /// Up to [count] samples, whole frames only; fewer only at the end of
+  /// the file, where a partial frame is dropped.
   Future<Int16List> read(int count) async {
     await _fill(count * 2);
-    final bytes = (count * 2).clamp(0, _buffered & ~1);
+    const frameBytes = 2 * 2; // stereo, 16-bit
+    final bytes = (count * 2).clamp(0, _buffered - _buffered % frameBytes);
     final out = Uint8List(bytes);
     var filled = 0;
     while (filled < bytes) {

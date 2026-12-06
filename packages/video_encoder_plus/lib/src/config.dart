@@ -1,3 +1,5 @@
+import 'package:meta/meta.dart';
+
 /// Video compression format.
 enum VideoCodec() {
   /// H.264 / AVC: plays everywhere.
@@ -37,9 +39,33 @@ enum VideoContainer() {
   mov,
 }
 
+/// Largest width or height accepted, in pixels.
+const maxVideoDimension = 16384;
+
+/// Largest bitrate accepted, video or audio, in bits per second.
+const maxBitrate = 0x7FFFFFFF;
+
+/// Sample rates an AAC track can have, in Hz.
+const aacSampleRates = [
+  7350,
+  8000,
+  11025,
+  12000,
+  16000,
+  22050,
+  24000,
+  32000,
+  44100,
+  48000,
+  64000,
+  88200,
+  96000,
+];
+
 /// Settings of an AAC audio track made from PCM samples.
+@immutable
 class const AudioConfig({
-  /// Samples per second of each channel.
+  /// Samples per second of each channel: one of [aacSampleRates].
   final int sampleRate = 44100,
 
   /// 1 (mono) or 2 (stereo, interleaved left then right).
@@ -53,30 +79,52 @@ class const AudioConfig({
 
   /// What is wrong with these settings; empty when they are usable.
   List<String> get problems => [
-    if (sampleRate <= 0) 'audio sampleRate must be positive',
+    if (!aacSampleRates.contains(sampleRate))
+      'audio sampleRate $sampleRate is not an AAC rate ($aacSampleRates)',
     if (channels != 1 && channels != 2) 'audio channels must be 1 or 2',
-    if (bitrate <= 0) 'audio bitrate must be positive',
+    if (bitrate <= 0 || bitrate > maxBitrate)
+      'audio bitrate must be between 1 and $maxBitrate',
   ];
+
+  @override
+  bool operator ==(Object other) =>
+      other is AudioConfig &&
+      other.sampleRate == sampleRate &&
+      other.channels == channels &&
+      other.bitrate == bitrate;
+
+  @override
+  int get hashCode => Object.hash(sampleRate, channels, bitrate);
+
+  @override
+  String toString() =>
+      'AudioConfig(sampleRate: $sampleRate, channels: $channels, '
+      'bitrate: $bitrate)';
 }
 
 /// Settings of one encoded video.
+@immutable
 class const EncoderConfig({
-  /// Width of the encoded picture, in pixels. Must be even.
+  /// Width of the encoded picture, in pixels. Must be even, at most
+  /// [maxVideoDimension].
   required final int width,
 
-  /// Height of the encoded picture, in pixels. Must be even.
+  /// Height of the encoded picture, in pixels. Must be even, at most
+  /// [maxVideoDimension].
   required final int height,
 
   /// Compression format.
   final VideoCodec codec = .h264,
 
-  /// Encoder profile.
+  /// Encoder profile. HEVC has Main only: [VideoProfile.main] and
+  /// [VideoProfile.high] both give Main, [VideoProfile.baseline] is
+  /// refused.
   final VideoProfile profile = .high,
 
   /// Average bitrate, in bits per second.
   final int bitrate = 4000000,
 
-  /// Longest time between two keyframes.
+  /// Longest time between two keyframes: at least a millisecond.
   final Duration keyframeInterval = const Duration(seconds: 2),
 
   /// Colour space the stream is tagged with.
@@ -102,7 +150,8 @@ class const EncoderConfig({
   /// Creates an [EncoderConfig].
   this;
 
-  /// A copy with the given fields replaced.
+  /// A copy with the given fields replaced. [clearAudio] removes [audio]
+  /// (a null [audio] keeps it).
   EncoderConfig copyWith({
     int? width,
     int? height,
@@ -115,6 +164,7 @@ class const EncoderConfig({
     int? frameRate,
     bool? alpha,
     AudioConfig? audio,
+    bool clearAudio = false,
   }) => EncoderConfig(
     width: width ?? this.width,
     height: height ?? this.height,
@@ -126,23 +176,63 @@ class const EncoderConfig({
     container: container ?? this.container,
     frameRate: frameRate ?? this.frameRate,
     alpha: alpha ?? this.alpha,
-    audio: audio ?? this.audio,
+    audio: clearAudio ? null : audio ?? this.audio,
   );
 
   /// What is wrong with these settings; empty when they are usable.
   List<String> get problems => [
     if (width <= 0 || height <= 0) 'width and height must be positive',
+    if (width > maxVideoDimension || height > maxVideoDimension)
+      'width and height must be at most $maxVideoDimension',
     if (width.isOdd || height.isOdd)
       'width and height must be even (got ${width}x$height)',
-    if (bitrate <= 0) 'bitrate must be positive',
-    if (keyframeInterval <= Duration.zero) 'keyframeInterval must be positive',
-    if (frameRate <= 0) 'frameRate must be positive',
+    if (bitrate <= 0 || bitrate > maxBitrate)
+      'bitrate must be between 1 and $maxBitrate',
+    if (keyframeInterval.inMilliseconds < 1 ||
+        keyframeInterval.inMilliseconds > 0x7FFFFFFF)
+      'keyframeInterval must be between 1 ms and about 24 days',
+    if (frameRate <= 0 || frameRate > 1000)
+      'frameRate must be between 1 and 1000',
+    if (codec == .hevc && profile == .baseline) 'HEVC has no baseline profile',
     if (alpha && (codec != .hevc || container != .mov))
       'alpha needs codec hevc in container mov',
     ...?audio?.problems,
   ];
 
-  /// Ticks per second of the timestamps sent to the encoder: a multiple
-  /// of [frameRate], so frames on the nominal grid get exact times.
-  int get timescale => frameRate * 100;
+  @override
+  bool operator ==(Object other) =>
+      other is EncoderConfig &&
+      other.width == width &&
+      other.height == height &&
+      other.codec == codec &&
+      other.profile == profile &&
+      other.bitrate == bitrate &&
+      other.keyframeInterval == keyframeInterval &&
+      other.color == color &&
+      other.container == container &&
+      other.frameRate == frameRate &&
+      other.alpha == alpha &&
+      other.audio == audio;
+
+  @override
+  int get hashCode => Object.hash(
+    width,
+    height,
+    codec,
+    profile,
+    bitrate,
+    keyframeInterval,
+    color,
+    container,
+    frameRate,
+    alpha,
+    audio,
+  );
+
+  @override
+  String toString() =>
+      'EncoderConfig(${width}x$height, ${codec.name} ${profile.name}, '
+      '$bitrate bps, keyframes every $keyframeInterval, ${color.name}, '
+      '${container.name}, $frameRate fps${alpha ? ', alpha' : ''}'
+      '${audio == null ? '' : ', $audio'})';
 }

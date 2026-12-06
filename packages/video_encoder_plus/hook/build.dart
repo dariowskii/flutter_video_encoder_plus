@@ -41,7 +41,12 @@ void main(List<String> args) async {
           ? const ['mediandk', 'android', 'EGL', 'GLESv2', 'log']
           : const [],
       flags: [
-        if (apple) '-fobjc-arc',
+        if (apple) ...[
+          '-fobjc-arc',
+          // Newer APIs must be guarded with @available: the app's
+          // deployment target may be older than the SDK.
+          '-Werror=unguarded-availability-new',
+        ],
         // API 26 symbols stay weak below API 26; every use is guarded by
         // __builtin_available (enforced as an error).
         if (android) ...[

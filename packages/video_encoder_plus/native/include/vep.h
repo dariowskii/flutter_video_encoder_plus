@@ -20,7 +20,7 @@ extern "C" {
 #endif
 
 // Version of this C ABI; Dart checks it at load.
-#define VEP_ABI_VERSION 3
+#define VEP_ABI_VERSION 4
 VEP_EXPORT int32_t vep_abi_version(void);
 
 // sizeof(vep_config): Dart checks it too, so a field out of place in its
@@ -57,24 +57,33 @@ enum { VEP_CONTAINER_MP4 = 0, VEP_CONTAINER_MOV = 1 };
 // the encoder refuses the size (dimensions padded up to 16).
 enum { VEP_FLAG_FORCE_ALIGN = 1 };
 
+// Limits every backend checks: larger sizes are refused with
+// VEP_E_ARGUMENT before any memory is allocated.
+enum { VEP_MAX_DIMENSION = 16384, VEP_MAX_SLOTS = 64 };
+
 typedef struct vep_config {
-  int32_t width;   // even, > 0
-  int32_t height;  // even, > 0
+  int32_t width;   // even, 1 to VEP_MAX_DIMENSION
+  int32_t height;  // even, 1 to VEP_MAX_DIMENSION
   int32_t codec;
   int32_t profile;
   int32_t color;
   int32_t container;
-  int64_t bitrate;              // bits per second
-  int32_t keyframe_interval_ms; // longest gap between keyframes
+  int64_t bitrate;              // bits per second, at most INT32_MAX
+  int32_t keyframe_interval_ms; // longest gap between keyframes, > 0
   int32_t frame_rate;           // nominal frames per second (hint)
   int32_t timescale;            // ticks per second of every pts
-  int32_t slots;                // frames that may wait for the encoder
+  int32_t slots;                // frames that may wait for the encoder,
+                                // 1 to VEP_MAX_SLOTS
   int32_t alpha;                // 1: keep alpha (HEVC in MOV, Apple only);
                                 // frames are premultiplied RGBA
   int32_t flags;                // VEP_FLAG_*, 0 normally
-  int32_t audio_sample_rate;    // > 0: an AAC track fed with PCM
+  int32_t test_fail_frame;      // test hook: > 0 fails the encoder with
+                                // VEP_E_ENCODER when that frame (1 = the
+                                // first) is written; 0 normally
+  int32_t audio_sample_rate;    // > 0: an AAC track fed with PCM, at one
+                                // of the AAC rates (8000 to 96000 Hz)
   int32_t audio_channels;       // 1 or 2
-  int64_t audio_bitrate;        // bits per second
+  int64_t audio_bitrate;        // bits per second, at most INT32_MAX
 } vep_config;
 
 // ---- Events -------------------------------------------------------------
@@ -87,21 +96,27 @@ enum {
 };
 
 // Called on the encoder's thread. After a terminal event the encoder
-// never calls again; the caller then destroys it.
+// never calls again; the caller then destroys it. Once
+// vep_encoder_destroy has returned, the callback is never called again.
 typedef void (*vep_callback)(int64_t user, int32_t event, int32_t code,
                              int64_t value);
 
 typedef struct vep_encoder vep_encoder;
 
-// Opens an encoder writing to path (replaced if it exists). audio_path,
-// when not NULL, names a file whose first audio track is copied into the
-// video as is (not with audio_sample_rate > 0). On failure returns NULL
-// and, when out_code is not NULL, stores the reason.
+// Opens an encoder writing to path. A file already there is replaced,
+// but only once the settings and the audio source have been accepted: a
+// refused open leaves it alone. audio_path, when not NULL, names a file
+// whose first audio track goes into the video: AAC is copied as is, other
+// formats are encoded to AAC (not with audio_sample_rate > 0). On failure
+// returns NULL and, when out_code is not NULL, stores the reason; when
+// out_error is not NULL, a message of at most error_capacity bytes
+// (NUL included) saying why.
 VEP_EXPORT vep_encoder* vep_encoder_open(const char* path,
                                          const vep_config* config,
                                          const char* audio_path,
                                          int64_t user, vep_callback callback,
-                                         int32_t* out_code);
+                                         int32_t* out_code, char* out_error,
+                                         int32_t error_capacity);
 
 // Size of the picture in the file: the size asked for, or larger when
 // the platform encoder needed it padded (the extra rows and columns
@@ -126,7 +141,8 @@ VEP_EXPORT int32_t vep_encoder_free_slots(vep_encoder* encoder);
 
 // Ends the video at end_pts ticks, holding the last frame until then
 // (end_pts <= last pts: the last frame lasts one nominal frame). Async:
-// reports VEP_EVENT_FINISHED or VEP_EVENT_FAILED.
+// reports VEP_EVENT_FINISHED or VEP_EVENT_FAILED, or VEP_EVENT_CANCELLED
+// when vep_encoder_cancel comes first.
 VEP_EXPORT int32_t vep_encoder_finish(vep_encoder* encoder, int64_t end_pts);
 
 // Drops the video and its file. Async: reports VEP_EVENT_CANCELLED unless
@@ -146,8 +162,9 @@ VEP_EXPORT const char* vep_encoder_error(vep_encoder* encoder);
 // Decodes the image at path to tightly packed premultiplied RGBA of
 // width x height, with its EXIF orientation applied, scaled to cover
 // that size and centred (the overflow is cropped). width and height 0:
-// the image's own size. Writes the size to out_width/out_height and
-// returns a buffer to free with vep_buffer_free, or NULL with the reason
+// the image's own size, scaled down to fit VEP_MAX_DIMENSION. Sizes
+// above VEP_MAX_DIMENSION are refused with VEP_E_ARGUMENT. Writes the
+// size to out_width/out_height and returns a buffer to free with vep_buffer_free, or NULL with the reason
 // in out_code (VEP_E_IO: cannot read; VEP_E_ARGUMENT: not an image;
 // VEP_E_UNSUPPORTED: no decoder on this backend). Apple only.
 VEP_EXPORT uint8_t* vep_image_load(const char* path, int32_t width,
