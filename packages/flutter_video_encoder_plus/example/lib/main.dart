@@ -4,12 +4,16 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_encoder_benchmark/benchmark.dart';
+import 'package:video_encoder_benchmark/smoke.dart';
 import 'package:video_encoder_plus/video_encoder_plus.dart';
 
 /// Phase 0 benchmark: times each stage of turning a widget into
 /// encoder input, on the device it runs on. Results are printed as
 /// `BENCH {json}` lines and shown on screen.
 void main() => runApp(const BenchmarkApp());
+
+/// Runs only [encodeSmoke] (`--dart-define=SMOKE=true`).
+const smokeOnly = bool.fromEnvironment('SMOKE');
 
 /// Cases run, in order.
 const cases = [
@@ -62,6 +66,11 @@ class _BenchmarkAppState() extends State<BenchmarkApp> {
     };
     _log('BENCH ${jsonEncode({'device': device})}');
     try {
+      if (smokeOnly) {
+        final paths = await encodeSmoke();
+        _log('BENCH ${jsonEncode({'smoke': paths})}');
+        return;
+      }
       for (final benchmarkCase in cases) {
         final result = await Benchmark().run(benchmarkCase, onStage: _log);
         _log('BENCH ${jsonEncode(result.toJson())}');

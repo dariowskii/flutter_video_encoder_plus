@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -99,7 +100,8 @@ class const BenchmarkResult({
 ///
 /// Then the whole loop twice, as wall time: `serial` (each frame waits
 /// for its channel send, as today) and `pipelined` (frame N+1 is made
-/// while frame N is in the channel, at most 2 in flight).
+/// while frame N is in the channel, at most 2 in flight) and `encoded`
+/// (each frame goes to the FFI [VideoEncoder], which writes an MP4).
 class Benchmark() {
   /// Creates a [Benchmark].
   this;
@@ -179,6 +181,30 @@ class Benchmark() {
       await Future.wait(inFlight);
       pipelined.stop();
 
+      onStage?.call('${benchmarkCase.label}: encoded loop');
+      final path =
+          '${Directory.systemTemp.path}/bench_${benchmarkCase.label}.mp4';
+      final encoded = Stopwatch()..start();
+      final encoder = VideoEncoder.open(
+        path: path,
+        config: EncoderConfig(
+          width: benchmarkCase.width,
+          height: benchmarkCase.height,
+          bitrate: 8000000,
+        ),
+      );
+      for (var index = 0; index < benchmarkCase.frames; index++) {
+        final bytes = await _frame(renderer, benchmarkCase, t(index));
+        await encoder.addFrame(
+          bytes,
+          at: Duration(microseconds: index * 1000000 ~/ 30),
+        );
+      }
+      await encoder.finish();
+      encoded.stop();
+      final fileBytes = File(path).lengthSync();
+      File(path).deleteSync();
+
       return BenchmarkResult(
         benchmarkCase: benchmarkCase,
         stages: {
@@ -188,6 +214,8 @@ class Benchmark() {
         totals: {
           'serial': serial.elapsedMicroseconds / 1000,
           'pipelined': pipelined.elapsedMicroseconds / 1000,
+          'encoded': encoded.elapsedMicroseconds / 1000,
+          'encoded_file_kb': fileBytes / 1024,
         },
       );
     } finally {
