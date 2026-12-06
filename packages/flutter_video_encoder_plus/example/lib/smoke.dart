@@ -56,6 +56,14 @@ Future<List<String>> encodeSmoke() async {
   }
   paths.add(await steady.finish());
 
+  // Main profile: shows whether the encoder honours the profile asked.
+  final main = VideoEncoder.open(
+    path: '$folder/smoke_main.mp4',
+    config: const EncoderConfig(width: width, height: height, profile: .main),
+  );
+  await main.addFrame(solid(width, height, 9, 9, 9), at: .zero);
+  paths.add(await main.finish(end: const Duration(seconds: 1)));
+
   // Top half white, bottom half black: catches a flipped picture.
   final split = Uint8List(width * height * 4);
   for (var i = 0; i < width * height * 2; i++) {

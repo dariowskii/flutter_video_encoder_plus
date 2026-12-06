@@ -25,8 +25,9 @@ API Dart: `VideoEncoder.open` → `addFrame(rgba, at:)` → `finish(end:)` / `ca
 | Metà alta bianca, metà bassa nera | niente immagine capovolta | ✅ |
 | Tag colore | bt709 / tv | ✅ |
 | `cancel()` | nessun file | ✅ |
+| Profilo Main (`smoke_main.mp4`) | Main | ✅ Main |
 
-**Profilo:** sull'emulatore esce `Constrained Baseline` anche se si chiede High. L'encoder software `c2.android.avc.encoder` supporta solo Baseline e ignora la chiave `profile`. Va verificato su un dispositivo reale con encoder hardware. Se l'encoder ignora il profilo anche lì, va aggiunto il `level`.
+**Profilo:** sull'emulatore, chiedendo High esce `Constrained Baseline`. Chiedendo Main esce `Main` (file `smoke_main.mp4`), quindi la chiave `profile` arriva all'encoder. È l'encoder software `c2.android.avc.encoder` a non offrire High, e invece di rifiutare ripiega in silenzio. È una differenza di contratto rispetto ad Apple, dove `canApplyOutputSettings` rifiuta con `unsupported`. L'NDK non espone le capability dei codec sotto API 36, quindi per ora Android degrada senza errore. Va verificato su un dispositivo con encoder hardware.
 
 ## 3. Ultimo frame tenuto: verificato
 
@@ -47,11 +48,11 @@ Profile, iOS 27.2.1, `SKIP_SYNC`. Dati in `benchmark/results/2026-12-06-iphone-i
 
 Codificare davvero costa quanto mandare i byte a uno stub che li butta: l'encoder si sovrappone quasi tutto al readback.
 
-A 1080×1920 restano ~2 ms per frame sopra il minimo stimato (readback 6,8 + paint/toImage 0,4 + copia 0,3 ≈ 7,5 ms). Le cause possibili sono due: lo slot che aspetta l'encoder (VideoToolbox a ~105 fps su quella risoluzione) o la contesa sulla GPU. Da indagare con più slot e una misura dell'attesa su `SLOT_FREE`.
+A 1080×1920 restano ~2 ms per frame sopra il minimo stimato (readback 6,8 + paint/toImage 0,4 + copia 0,3 ≈ 7,5 ms). Le cause possibili sono due: lo slot che aspetta l'encoder o la contesa sulla GPU. Il ritmo dell'encoder da solo non è stato misurato: 9,5 ms/frame è il ritmo dell'intero loop. Da indagare con più slot e una misura dell'attesa su `SLOT_FREE`.
 
 ## 5. Rimandato (decisione da confermare)
 
-- **Percorso ByteBuffer + libyuv per Android API 24-25.** `architecture.md` lo dava come obbligatorio nella Fase 1. Per ora sotto API 26 `VideoEncoder.open` dà `unsupported`. I simboli API 26 sono weak e ogni uso è protetto da `__builtin_available`, con `-Werror=unguarded-availability`, quindi la libreria si carica anche su API 24. Serve se l'app minima resta a 24, e come fallback per i driver EGL difettosi.
+- **Percorso ByteBuffer + libyuv per Android API 24-25.** `architecture.md` lo dava come obbligatorio nella Fase 1. Per ora sotto API 26 `VideoEncoder.open` dà `unsupported`. I simboli API 26 sono weak e ogni uso è protetto da `__builtin_available`, con `-Werror=unguarded-availability`. La `.so` è compilata per API 24 (nota `.note.android.ident`) e `llvm-readelf --dyn-syms` mostra `AMediaCodec_createInputSurface` e `AMediaCodec_signalEndOfInputStream` come `WEAK`. Il caricamento su un dispositivo API 24 reale non è ancora verificato. Serve se l'app minima resta a 24, e come fallback per i driver EGL difettosi.
 - **Android:** solo MP4 (MOV dà `unsupported`). Le dimensioni devono essere accettate dall'encoder: non c'è ancora padding a 16.
 - Nessun test su Android reale, né Qualcomm né altri SoC.
 - Audio, API a timeline/manifest e plugin Flutter `flutter_video_encoder_plus` sono previsti nelle fasi successive.
