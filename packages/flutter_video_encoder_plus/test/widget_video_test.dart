@@ -313,4 +313,11 @@ void main() {
     expect(alphaAt(6), 255);
     expect(greenAt(6), 255);
   });
+
+  testWidgets('dispose twice does nothing the second time', (_) async {
+    OffscreenRenderer(size: const Size(4, 4))
+      ..paint(const SizedBox())
+      ..dispose()
+      ..dispose();
+  });
 }

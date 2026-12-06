@@ -217,12 +217,17 @@ final class NativeVideoEncoder._(
         'frames at $lastAt and $at are closer than 1/$encoderTimescale s',
       );
     }
-    _lastAt = at;
-    _lastTick = tick;
     while (true) {
       if (_closed) _throwClosed();
       final code = vep_encoder_append(_handle, rgba.address, tick);
-      if (code != vepErrorBusy) return await _check(code);
+      if (code != vepErrorBusy) {
+        // Only a frame the encoder took sets the time to beat.
+        if (code == vepOk) {
+          _lastAt = at;
+          _lastTick = tick;
+        }
+        return await _check(code);
+      }
       final slot = _slot ??= Completer<void>();
       await slot.future;
     }

@@ -187,7 +187,8 @@ abstract interface class VideoEncoder() {
   Future<String> finish({Duration? end});
 
   /// Drops the video and deletes its file, also while [finish] is
-  /// pending. Completes when that is done; does nothing after the encoder
-  /// has finished or failed.
+  /// pending unless the file was already complete: then [finish] returns
+  /// it and the file stays. Completes when that is done; does nothing
+  /// after the encoder has finished or failed.
   Future<void> cancel();
 }

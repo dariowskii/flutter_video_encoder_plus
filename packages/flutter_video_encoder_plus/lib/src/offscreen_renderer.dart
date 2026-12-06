@@ -93,6 +93,7 @@ class OffscreenRenderer({
   }
 
   RenderPositionedBox? _frame;
+  var _disposed = false;
 
   void _ensureView() {
     if (_view != null) return;
@@ -153,8 +154,10 @@ class OffscreenRenderer({
   }
 
   /// Unmounts the tree and frees what the renderer holds; the renderer
-  /// cannot be used after.
+  /// cannot be used after. Calling it again does nothing.
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     if (_root case final root?) {
       _root = RenderObjectToWidgetAdapter<RenderBox>(container: _boundary)
           .attachToRenderTree(_build, root);

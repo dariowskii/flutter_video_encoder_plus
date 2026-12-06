@@ -578,6 +578,9 @@ final class _PcmReader._(final Process _process) {
   Future<void> cancel() async {
     _process.kill(ProcessSignal.sigkill);
     await _subscription.cancel();
+    // onDone no longer fires: release a read that is waiting.
+    _done = true;
+    _wake();
     await _process.exitCode;
   }
 }

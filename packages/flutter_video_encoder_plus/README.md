@@ -113,7 +113,7 @@ What has actually been run, as of December 2026:
 
 | Platform | How | What was checked |
 |---|---|---|
-| macOS 27.2, Apple silicon | `flutter test`, 8 tests; files checked with ffprobe | A widget animated over time becomes a video of the right length and colours. `isStatic` skips frames (3 frames built and encoded instead of 90). Cancelling deletes the file. Odd sizes are refused. An audio file is cut at the duration. With alpha, unpainted areas stay transparent. `wrapFrom` keeps working after its widget is unmounted. |
+| macOS 27.2, Apple silicon | `flutter test`, 9 tests; files checked with ffprobe | A widget animated over time becomes a video of the right length and colours. `isStatic` skips frames (3 frames built and encoded instead of 90). Cancelling deletes the file. Odd sizes are refused. An audio file is cut at the duration. With alpha, unpainted areas stay transparent. `wrapFrom` keeps working after its widget is unmounted. |
 | Android 17 emulator, arm64 | smoke app | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
 | iOS 27.2 simulator (iPhone 18 Pro) | smoke app | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
 | iOS 27.2.1, iPhone Air (profile build), before the 0.1.0 review fixes | smoke app; file copied off the device | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
