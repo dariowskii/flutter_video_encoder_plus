@@ -15,6 +15,12 @@ platform's own hardware encoders. No FFmpeg.
 The design, the alternatives considered and the roadmap are in
 [`docs/architecture.md`](docs/architecture.md) (in Italian).
 
+## Requirements
+
+- iOS 15+, macOS (AVFoundation).
+- Android 8.0 (API 26)+: set `minSdk = 26` in your app. Below that,
+  opening an encoder fails with `unsupported`.
+
 ## Development
 
 The repository is a Dart pub workspace driven by

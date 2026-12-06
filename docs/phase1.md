@@ -50,9 +50,9 @@ Codificare davvero costa quanto mandare i byte a uno stub che li butta: l'encode
 
 A 1080×1920 restano ~2 ms per frame sopra il minimo stimato (readback 6,8 + paint/toImage 0,4 + copia 0,3 ≈ 7,5 ms). Le cause possibili sono due: lo slot che aspetta l'encoder o la contesa sulla GPU. Il ritmo dell'encoder da solo non è stato misurato: 9,5 ms/frame è il ritmo dell'intero loop. Da indagare con più slot e una misura dell'attesa su `SLOT_FREE`.
 
-## 5. Rimandato (decisione da confermare)
+## 5. Limiti e rimandi
 
-- **Percorso ByteBuffer + libyuv per Android API 24-25.** `architecture.md` lo dava come obbligatorio nella Fase 1. Per ora sotto API 26 `VideoEncoder.open` dà `unsupported`. I simboli API 26 sono weak e ogni uso è protetto da `__builtin_available`, con `-Werror=unguarded-availability`. La `.so` è compilata per API 24 (nota `.note.android.ident`) e `llvm-readelf --dyn-syms` mostra `AMediaCodec_createInputSurface` e `AMediaCodec_signalEndOfInputStream` come `WEAK`. Il caricamento su un dispositivo API 24 reale non è ancora verificato. Serve se l'app minima resta a 24, e come fallback per i driver EGL difettosi.
+- **Android minimo API 26** (decisione di Dario, 2026-12-06). Il percorso ByteBuffer + libyuv per API 24-25 non si fa. Sotto API 26 `VideoEncoder.open` dà `unsupported`, e l'app di esempio ha `minSdk = 26`. I simboli API 26 sono weak e ogni uso è protetto da `__builtin_available`, con `-Werror=unguarded-availability`. La `.so` è compilata per API 24 (nota `.note.android.ident`) e `llvm-readelf --dyn-syms` mostra `AMediaCodec_createInputSurface` e `AMediaCodec_signalEndOfInputStream` come `WEAK`. Così un'app con `minSdk` più basso carica comunque la libreria e riceve un errore chiaro invece di un crash al caricamento (non verificato su un dispositivo API 24 reale). libyuv resta solo un'opzione futura come fallback per i driver EGL difettosi.
 - **Android:** solo MP4 (MOV dà `unsupported`). Le dimensioni devono essere accettate dall'encoder: non c'è ancora padding a 16.
 - Nessun test su Android reale, né Qualcomm né altri SoC.
 - Audio, API a timeline/manifest e plugin Flutter `flutter_video_encoder_plus` sono previsti nelle fasi successive.

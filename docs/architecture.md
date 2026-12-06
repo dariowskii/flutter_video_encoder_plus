@@ -162,7 +162,7 @@ Sono questi i differenziatori da puntare. "Un altro encoder RGBA verso mp4" inve
   - Il frame RGBA diventa una texture (`glTexSubImage2D`, oppure `AHardwareBuffer` + `EGLImage` per una copia in meno). Poi si disegna un quad e si chiama `eglPresentationTimeANDROID(pts)`.
   - Così il driver fa la conversione colore e il **PTS d'ingresso è vero**: frame tenuti possibili e B-frame sicuri.
   - Se ricordo bene, le docs Android dicono che la Surface di un encoder va disegnata con un'API hardware e che `lockCanvas` software non è supportato. È coerente con la scelta di OnSight di usare `lockHardwareCanvas` *(da verificare)*.
-  - **`AMediaCodec_createInputSurface` è API 26, ma il `minSdk` di default di Flutter 3.50 (quello di OnSight) è 24.** Il percorso ByteBuffer con **libyuv** (BSD, SIMD) `ABGRToNV12` + tag BT.709 è quindi **obbligatorio fin dalla Fase 1**: serve per API 24-25 e come fallback per i device problematici. *(Aggiornamento 2026-12-06: rimandato, per ora sotto API 26 `open` dà `unsupported`; vedi `phase1.md` §5.)* Anche in questo percorso il PTS d'ingresso è esplicito.
+  - **`AMediaCodec_createInputSurface` è API 26, ma il `minSdk` di default di Flutter 3.50 (quello di OnSight) è 24.** **Decisione 2026-12-06 (Dario): il minimo su Android è API 26.** Le app che usano il pacchetto devono alzare `minSdk` a 26; sotto, `open` dà `unsupported`. Il percorso ByteBuffer con **libyuv** (BSD, SIMD) `ABGRToNV12` + tag BT.709 non serve più per API 24-25. Resta un'opzione futura come fallback per i driver EGL difettosi, se i test sui device lo richiedono; anche lì il PTS d'ingresso sarebbe esplicito.
   - Niente Java, niente JNI.
 - **Consegna Dart → nativo:**
   - Chiamata FFI *leaf* con `Uint8List.address`.
@@ -207,7 +207,7 @@ video_encoder_plus/                 # repo
 │  │  ├─ native/
 │  │  │  ├─ include/vep.h           # API C stabile (unico contratto)
 │  │  │  ├─ apple/vep_apple.m       # AVAssetWriter, pool, vImage
-│  │  │  └─ android/vep_android.c   # AMediaCodec + EGL (+ libyuv fallback)
+│  │  │  └─ android/vep_android.c   # AMediaCodec + EGL (API 26+)
 │  │  ├─ lib/
 │  │  │  ├─ video_encoder_plus.dart
 │  │  │  └─ src/
@@ -275,7 +275,7 @@ Nella colonna "Guadagno" la parola *stima* indica numeri non misurati: vanno con
 |---|---|---|---|---|
 | 1 | **Pipeline render ∥ encode** | Non fare `await` sull'append prima di renderizzare il frame N+1. Coda limitata a 2-3 slot. Build e paint girano sull'isolate UI, la rasterizzazione e la readback sul raster thread, l'encoding sul thread nativo: sono già in parallelo, il codice di oggi le serializza. | stima: tempo totale ≈ stadio più lento invece della somma degli stadi | Basso. **Applicabile subito anche a OnSight**: è il guadagno più probabile per il video goal. |
 | 2 | **FFI con 1 copia + backpressure** | §3 | elimina 1-2 copie da 8 MB/frame e il passaggio dal main thread | Medio (spike) |
-| 3 | **Conversione colore in nativo/GPU** | Apple: vImage, poi BGRA all'encoder (VideoToolbox converte in hardware). Android: EGL (driver), con libyuv come fallback. Mai in Dart, mai scalare. | rispetto all'upstream, ordini di grandezza; rispetto a OnSight ~0 | Basso |
+| 3 | **Conversione colore in nativo/GPU** | Apple: vImage, poi BGRA all'encoder (VideoToolbox converte in hardware). Android: EGL (driver); libyuv solo se servirà un fallback per driver difettosi. Mai in Dart, mai scalare. | rispetto all'upstream, ordini di grandezza; rispetto a OnSight ~0 | Basso |
 | 4 | **Frame statici: hold invece di duplicati** | Timeline con PTS espliciti. Il chiamante dichiara `isStatic`, oppure si confronta un hash veloce dell'RGBA (xxh3 su campioni) per scartare frame identici. Apple: PTS espliciti; `endSession(atSourceTime:)` da solo **non** basta *(verificato: vedi `phase1.md` §3)*. Android: PTS via EGL o ByteBuffer; per l'ultimo frame un duplicato finale al tempo di fine, perché MPEG4Writer usa il delta precedente come durata dell'ultimo campione *(verificato; lo stesso vale per AVAssetWriter: entrambi ridisegnano l'ultimo frame a metà dell'intervallo finale)*. | salta render + readback + encode dei tratti fermi. Utile per slideshow, sequenze con pause, manifest della CLI, e per file più piccoli (issue #5). **Nel video goal di OnSight il guadagno è circa 0**: `GoalShareTimeline` muove sempre i flecks (`flecksDrift = -t/400`) e la medaglia oscilla (`sway`) fino alla fine, quindi non ci sono tratti fermi. | **Richiede il PTS in ingresso**: incompatibile con la riscrittura in uscita di OnSight Android. Alcuni social re-encodano a CFR, ed è accettabile. |
 | 5 | **Bitrate, profilo, GOP** | H.264 High, VBR. Keyframe ogni 2-4 s invece di 1 s (inutile per un file di 5 s condiviso). Su Apple `AVVideoMaxKeyFrameIntervalDurationKey`, `AVVideoExpectedSourceFrameRateKey`, `AllowFrameReordering` (B-frame). Su Android `KEY_PROFILE`/`KEY_LEVEL` e `BITRATE_MODE_VBR`. Opzione **HEVC** (file più piccolo) e **HEVC with alpha** su Apple per sticker trasparenti. | qualità/MB migliore, stima −15/−30% di peso a parità di qualità | Basso. HEVC: compatibilità di upload da verificare. |
 | 6 | **Tag colore BT.709** | Apple: `AVVideoColorPropertiesKey` (709/709/709). Android: `KEY_COLOR_STANDARD/RANGE/TRANSFER` (API 24). | niente viraggio di colore tra un player e l'altro | Basso, correttezza |
@@ -327,7 +327,7 @@ Il **render dei frame in parallelo** con più isolate non è praticabile per i w
 | Fase | Contenuto | Uscita / criterio |
 |---|---|---|
 | **0. Misura + spike** (2-3 gg) | (a) Benchmark per stadio sull'export di OnSight attuale: build/layout/paint, `toImage`, `toByteData`, append sul channel, conversione nativa, attesa dell'encoder. Su un iPhone reale e un Android di fascia media, 1080×1920 e 1080×1350. (b) Spike dei build hooks: un `.m` e un `.c` banali compilati e chiamati via FFI su iOS (device + archive) e Android. | Tabella dei tempi; decisione "opzione C oppure B". Obiettivo indicativo da fissare dopo la misura (per esempio export di 5 s in meno di X s sul device di riferimento). |
-| **1. Encoder Apple + Android via FFI** | API §4.1, ring buffer + backpressure, Android EGL (API 26+) **e** ByteBuffer + libyuv (API 24-25 e fallback), PTS espliciti, hold, cancel, tag BT.709, GOP/profilo/bitrate, errori tipizzati. Test puri della timeline. | Parità con OnSight; i benchmark della Fase 0 migliorano. OnSight migra (sostituisce `GoalVideoChannel`). |
+| **1. Encoder Apple + Android via FFI** | API §4.1, ring buffer + backpressure, Android EGL (API 26+, minimo deciso il 2026-12-06), PTS espliciti, hold, cancel, tag BT.709, GOP/profilo/bitrate, errori tipizzati. Test puri della timeline. | Parità con OnSight; i benchmark della Fase 0 migliorano. OnSight migra (sostituisce `GoalVideoChannel`). |
 | **2. Pacchetto Flutter** | `OffscreenRenderer` + `WidgetVideo.render` con pipeline render ∥ encode, hint `isStatic` e dedup per hash, precache. Esempio. | Video di OnSight generato dal pacchetto; il tempo si avvicina al tempo dello stadio più lento. |
 | **3. Extra di qualità** | HEVC (+alpha su Apple), audio (passthrough, poi PCM→AAC), NV12 nello shader se la Fase 0 lo giustifica. | Opzioni documentate, test su device. |
 | **4. CLI + desktop** | `bin/`: cartella/pattern/stdin/manifest; backend nativo macOS e ffmpeg di sistema. Più avanti Windows MF, Linux AV1/VP9. | `dart pub global activate`; esempio con manifest. |
@@ -341,7 +341,7 @@ Il **render dei frame in parallelo** con più isolate non è praticabile per i w
 |---|---|---|
 | I build hooks sono giovani su iOS (archive, firma, nomi dei framework, simulatore) | Blocca l'opzione C | Spike in Fase 0; fallback all'opzione B con lo stesso codice C/ObjC |
 | La readback GPU domina e l'FFI rende poco | Si investe sulla cosa sbagliata | Fase 0 *prima* di tutto; ottimizzazione 1 (pipeline) e 4 (hold) indipendenti dal trasporto |
-| Varietà dei driver Android (EGL, dimensioni non multiple di 16, B-frame, colore) | Video corrotti su alcuni device | Fallback ByteBuffer + libyuv, padding a 16, test su 3-4 SoC (Qualcomm, Exynos, MediaTek, Tensor) |
+| Varietà dei driver Android (EGL, dimensioni non multiple di 16, B-frame, colore) | Video corrotti su alcuni device | Eventuale fallback ByteBuffer + libyuv, padding a 16, test su 3-4 SoC (Qualcomm, Exynos, MediaTek, Tensor) |
 | Durate variabili e re-encode dei social | Gli hold diventano frame duplicati dopo l'upload | Accettabile: il risparmio sta nel tempo di export, non nel file finale. Opzione `constantFrameRate: true` |
 | Proprietà del codice degli encoder di OnSight | Non si può pubblicare | Confermare con Dario prima di copiare codice |
 | Brevetti/licenze dei codec su desktop | Problemi legali | Solo encoder di sistema o ffmpeg esterno; niente x264 incluso |
