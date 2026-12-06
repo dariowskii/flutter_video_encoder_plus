@@ -7,7 +7,7 @@ void main() {
       const config = EncoderConfig(width: 1080, height: 1920);
       expect(config.problems, isEmpty);
       expect(config.codec, VideoCodec.h264);
-      expect(config.color, ColorSpace.bt709);
+      expect(config.color, VideoColorSpace.bt709);
     });
 
     test('rejects odd sizes', () {

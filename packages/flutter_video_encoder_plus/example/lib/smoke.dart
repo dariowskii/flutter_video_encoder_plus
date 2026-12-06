@@ -279,8 +279,8 @@ Future<List<String>> encodeSmoke() async {
 
   // A missing file is an io error; a file without audio, an argument one.
   for (final (source, expected) in [
-    ('$folder/nope.m4a', VideoEncoderError.io),
-    ('$folder/smoke_150.mp4', VideoEncoderError.argument),
+    ('$folder/nope.m4a', VideoEncoderErrorCode.io),
+    ('$folder/smoke_150.mp4', VideoEncoderErrorCode.argument),
   ]) {
     try {
       await VideoEncoder.open(
@@ -290,7 +290,7 @@ Future<List<String>> encodeSmoke() async {
       );
       throw StateError('$source opened');
     } on VideoEncoderException catch (error) {
-      if (error.error != expected) throw StateError('$source: $error');
+      if (error.code != expected) throw StateError('$source: $error');
     }
   }
 

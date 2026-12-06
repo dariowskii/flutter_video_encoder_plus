@@ -126,7 +126,7 @@ Future<int> runCli(
     out.writeln('error: ${error.message}\n\nSee --help.');
     return exitUsage;
   } on VideoEncoderException catch (error) {
-    out.writeln('error (${error.error.name}): ${error.message}');
+    out.writeln('error (${error.code.name}): ${error.message}');
     return exitFailure;
   }
 }
@@ -207,7 +207,7 @@ Future<int> _run(
       options.option('keyframe-interval')!,
       'keyframe-interval',
     ),
-    color: ColorSpace.values.byName(options.option('color')!),
+    color: VideoColorSpace.values.byName(options.option('color')!),
     container: output.toLowerCase().endsWith('.mov') ? .mov : .mp4,
     frameRate: fps,
   );

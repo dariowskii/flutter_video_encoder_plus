@@ -188,7 +188,7 @@ Frames are then **premultiplied** RGBA, which is what Flutter's
 
 Calls throw `VideoEncoderException`, whose `error` is one of:
 
-| `VideoEncoderError` | Meaning |
+| `VideoEncoderErrorCode` | Meaning |
 |---|---|
 | `argument` | A setting or argument is not valid: odd size, times going back, an audio file without audio. |
 | `unsupported` | This platform's encoder cannot do it: alpha or MOV on Android, Android below API 26, a desktop without a backend. |

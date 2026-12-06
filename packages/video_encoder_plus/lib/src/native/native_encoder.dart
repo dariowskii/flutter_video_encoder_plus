@@ -72,7 +72,7 @@ final class NativeVideoEncoder._(
       if (handle == nullptr) {
         callable.close();
         throw VideoEncoderException(
-          VideoEncoderError.of(outCode.value),
+          VideoEncoderErrorCode.of(outCode.value),
           'cannot open the encoder for $path',
         );
       }
@@ -120,7 +120,7 @@ final class NativeVideoEncoder._(
         final message = vep_encoder_error(_handle).toDartString();
         _release();
         _done.completeError(
-          VideoEncoderException(VideoEncoderError.of(code), message),
+          VideoEncoderException(VideoEncoderErrorCode.of(code), message),
         );
     }
   }
@@ -142,7 +142,7 @@ final class NativeVideoEncoder._(
     final message = code == vepErrorState
         ? 'the encoder is finished, cancelled or failed'
         : 'the encoder refused the call';
-    throw VideoEncoderException(VideoEncoderError.of(code), message);
+    throw VideoEncoderException(VideoEncoderErrorCode.of(code), message);
   }
 
   @override

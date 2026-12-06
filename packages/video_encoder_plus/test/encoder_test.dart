@@ -274,9 +274,9 @@ void main() {
             encoder.finish(),
             throwsA(
               isA<VideoEncoderException>().having(
-                (e) => e.error,
-                'error',
-                VideoEncoderError.state,
+                (e) => e.code,
+                'code',
+                VideoEncoderErrorCode.state,
               ),
             ),
           );
@@ -370,9 +370,9 @@ void main() {
             encoder.finish(),
             throwsA(
               isA<VideoEncoderException>().having(
-                (e) => e.error,
-                'error',
-                VideoEncoderError.argument,
+                (e) => e.code,
+                'code',
+                VideoEncoderErrorCode.argument,
               ),
             ),
           );
@@ -407,9 +407,9 @@ void main() {
           ),
           throwsA(
             isA<VideoEncoderException>().having(
-              (e) => e.error,
-              'error',
-              VideoEncoderError.unsupported,
+              (e) => e.code,
+              'code',
+              VideoEncoderErrorCode.unsupported,
             ),
           ),
         );
@@ -462,9 +462,9 @@ void main() {
           ),
           throwsA(
             isA<VideoEncoderException>().having(
-              (e) => e.error,
-              'error',
-              VideoEncoderError.unsupported,
+              (e) => e.code,
+              'code',
+              VideoEncoderErrorCode.unsupported,
             ),
           ),
         );
@@ -479,9 +479,9 @@ void main() {
           ),
           throwsA(
             isA<VideoEncoderException>().having(
-              (e) => e.error,
-              'error',
-              VideoEncoderError.io,
+              (e) => e.code,
+              'code',
+              VideoEncoderErrorCode.io,
             ),
           ),
         );
@@ -504,9 +504,9 @@ void main() {
           encoder.addFrame(_solid(0, 0, 0), at: const Duration(seconds: 1)),
           throwsA(
             isA<VideoEncoderException>().having(
-              (e) => e.error,
-              'error',
-              VideoEncoderError.argument,
+              (e) => e.code,
+              'code',
+              VideoEncoderErrorCode.argument,
             ),
           ),
         );

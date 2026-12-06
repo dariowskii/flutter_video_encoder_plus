@@ -173,7 +173,7 @@ void main() {
           return error;
         }
       });
-      expect(error?.error, VideoEncoderError.argument);
+      expect(error?.code, VideoEncoderErrorCode.argument);
     });
   });
 }

@@ -20,7 +20,7 @@ enum VideoProfile() {
 }
 
 /// Colour space the frames are tagged with in the file.
-enum ColorSpace() {
+enum VideoColorSpace() {
   /// ITU-R BT.709, the standard for HD video.
   bt709,
 
@@ -80,7 +80,7 @@ class const EncoderConfig({
   final Duration keyframeInterval = const Duration(seconds: 2),
 
   /// Colour space the stream is tagged with.
-  final ColorSpace color = .bt709,
+  final VideoColorSpace color = .bt709,
 
   /// File format.
   final VideoContainer container = .mp4,
@@ -110,7 +110,7 @@ class const EncoderConfig({
     VideoProfile? profile,
     int? bitrate,
     Duration? keyframeInterval,
-    ColorSpace? color,
+    VideoColorSpace? color,
     VideoContainer? container,
     int? frameRate,
     bool? alpha,

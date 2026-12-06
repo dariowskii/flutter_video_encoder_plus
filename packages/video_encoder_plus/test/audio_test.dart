@@ -246,9 +246,9 @@ void main() {
             ),
             throwsA(
               isA<VideoEncoderException>().having(
-                (e) => e.error,
-                'error',
-                VideoEncoderError.io,
+                (e) => e.code,
+                'code',
+                VideoEncoderErrorCode.io,
               ),
             ),
           );

@@ -21,7 +21,7 @@ final class FfmpegTool._(
   static Future<FfmpegTool>? _found;
 
   /// The checked tool; throws [VideoEncoderException] with
-  /// [VideoEncoderError.unsupported] when there is none usable.
+  /// [VideoEncoderErrorCode.unsupported] when there is none usable.
   static Future<FfmpegTool> find() async {
     try {
       return await (_found ??= _find());

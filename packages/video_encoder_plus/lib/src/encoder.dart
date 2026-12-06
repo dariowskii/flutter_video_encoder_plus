@@ -8,7 +8,7 @@ import 'package:video_encoder_plus/src/native/bindings.dart';
 import 'package:video_encoder_plus/src/native/native_encoder.dart';
 
 /// Why the encoder refused a call or failed.
-enum VideoEncoderError() {
+enum VideoEncoderErrorCode() {
   /// A setting or argument is not valid.
   argument,
 
@@ -25,7 +25,7 @@ enum VideoEncoderError() {
   encoder;
 
   /// The error a native result code stands for.
-  static VideoEncoderError of(int code) => switch (code) {
+  static VideoEncoderErrorCode of(int code) => switch (code) {
     vepErrorArgument => argument,
     vepErrorUnsupported => unsupported,
     vepErrorState => state,
@@ -37,7 +37,7 @@ enum VideoEncoderError() {
 /// Thrown when the encoder refuses a call or fails.
 class const VideoEncoderException(
   /// Why.
-  final VideoEncoderError error,
+  final VideoEncoderErrorCode code,
 
   /// Details, possibly from the platform encoder.
   final String message,
@@ -46,7 +46,7 @@ class const VideoEncoderException(
   this;
 
   @override
-  String toString() => 'VideoEncoderException(${error.name}): $message';
+  String toString() => 'VideoEncoderException(${code.name}): $message';
 }
 
 /// Which implementation encodes.

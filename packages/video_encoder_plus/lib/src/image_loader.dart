@@ -51,7 +51,7 @@ abstract final class ImageLoader() {
       );
       if (pixels == nullptr) {
         throw VideoEncoderException(
-          VideoEncoderError.of(outCode.value),
+          VideoEncoderErrorCode.of(outCode.value),
           'cannot decode $path',
         );
       }

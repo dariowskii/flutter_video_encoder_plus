@@ -4,7 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:test/test.dart';
-import 'package:video_encoder_plus/video_encoder_plus.dart';
+import 'package:video_encoder_plus/benchmark.dart';
 
 void main() {
   test('loads the native library built by the hook', () {

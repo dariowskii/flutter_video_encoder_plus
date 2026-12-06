@@ -422,8 +422,8 @@ final class _PcmReader._(final Process _process) {
     unawaited(_process.stderr.drain<void>());
   }
 
-  /// Starts decoding [file]; throws [VideoEncoderError.io] when it
-  /// cannot be read and [VideoEncoderError.argument] when it has no
+  /// Starts decoding [file]; throws [VideoEncoderErrorCode.io] when it
+  /// cannot be read and [VideoEncoderErrorCode.argument] when it has no
   /// audio.
   static Future<_PcmReader> open(FfmpegTool tool, String file) async {
     if (!File(file).existsSync()) {

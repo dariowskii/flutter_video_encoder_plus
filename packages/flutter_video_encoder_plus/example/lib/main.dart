@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_encoder_benchmark/benchmark.dart';
 import 'package:video_encoder_benchmark/smoke.dart';
-import 'package:video_encoder_plus/video_encoder_plus.dart';
+import 'package:video_encoder_plus/benchmark.dart';
 
 /// Phase 0 benchmark: times each stage of turning a widget into
 /// encoder input, on the device it runs on. Results are printed as

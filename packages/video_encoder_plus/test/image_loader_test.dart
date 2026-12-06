@@ -140,9 +140,9 @@ void main() {
             ImageLoader.load(out('nope.png'), backend: backend),
             throwsA(
               isA<VideoEncoderException>().having(
-                (e) => e.error,
-                'error',
-                VideoEncoderError.io,
+                (e) => e.code,
+                'code',
+                VideoEncoderErrorCode.io,
               ),
             ),
           );
@@ -151,9 +151,9 @@ void main() {
             ImageLoader.load(out('text.png'), backend: backend),
             throwsA(
               isA<VideoEncoderException>().having(
-                (e) => e.error,
-                'error',
-                VideoEncoderError.argument,
+                (e) => e.code,
+                'code',
+                VideoEncoderErrorCode.argument,
               ),
             ),
           );
