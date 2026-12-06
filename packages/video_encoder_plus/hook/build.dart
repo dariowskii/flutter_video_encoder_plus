@@ -37,8 +37,18 @@ void main(List<String> args) async {
               'Accelerate',
             ]
           : const [],
-      libraries: android ? const ['mediandk', 'log'] : const [],
-      flags: apple ? const ['-fobjc-arc'] : const [],
+      libraries: android
+          ? const ['mediandk', 'android', 'EGL', 'GLESv2', 'log']
+          : const [],
+      flags: [
+        if (apple) '-fobjc-arc',
+        // API 26 symbols stay weak below API 26; every use is guarded by
+        // __builtin_available (enforced as an error).
+        if (android) ...[
+          '-D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__',
+          '-Werror=unguarded-availability',
+        ],
+      ],
     ).run(
       input: input,
       output: output,
