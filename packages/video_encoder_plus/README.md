@@ -280,6 +280,11 @@ What has actually been run, as of December 2026:
   through a GL surface, and some hardware encoders convert with their
   own matrix whatever the BT.709 or BT.601 tag says. Checked on the
   emulator only.
+- **Android emulator with Impeller (OpenGL ES):** rendering some
+  widgets off screen (the benchmark scene, with blurred shadows)
+  crashes Flutter's raster thread, before any encoder is involved. It
+  works with `--no-enable-impeller`. Seen with Flutter 3.50.1 on the
+  Android 17 emulator; real devices are not checked yet.
 - **ffmpeg backend paths:** it reads and writes local files only;
   URLs and other ffmpeg protocols are refused.
 - Pictures decoded by ffmpeg (the command line on Windows and Linux)

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_encoder_benchmark/benchmark.dart';
+import 'package:video_encoder_benchmark/jank.dart';
 import 'package:video_encoder_benchmark/smoke.dart';
 import 'package:video_encoder_plus/benchmark.dart';
 
@@ -14,6 +15,9 @@ void main() => runApp(const BenchmarkApp());
 
 /// Runs only [encodeSmoke] (`--dart-define=SMOKE=true`).
 const smokeOnly = bool.fromEnvironment('SMOKE');
+
+/// Runs only [measureJank] (`--dart-define=JANK=true`).
+const jankOnly = bool.fromEnvironment('JANK');
 
 /// Cases run, in order.
 const cases = [
@@ -66,6 +70,11 @@ class _BenchmarkAppState() extends State<BenchmarkApp> {
     };
     _log('BENCH ${jsonEncode({'device': device})}');
     try {
+      if (jankOnly) {
+        _log('BENCH ${jsonEncode({'jank': await measureJank()})}');
+        _log('BENCH {"done":true}');
+        return;
+      }
       if (smokeOnly) {
         final paths = await encodeSmoke();
         _log('BENCH ${jsonEncode({'smoke': paths})}');
