@@ -187,6 +187,25 @@ Future<List<String>> encodeSmoke() async {
   final pcmPath = await pcm.finish(end: const Duration(seconds: 2));
   paths.add(pcmPath);
 
+  // Audio only after the last frame, at full size: the video must not
+  // wait in memory for the audio's format.
+  final late = await VideoEncoder.open(
+    path: '$folder/smoke_audio_late.mp4',
+    config: const EncoderConfig(
+      width: 1080,
+      height: 1920,
+      audio: AudioConfig(),
+    ),
+  );
+  for (var i = 0; i < 60; i++) {
+    await late.addFrame(
+      solid(1080, 1920, i * 4, 0, 255 - i * 4),
+      at: Duration(microseconds: i * 1000000 ~/ 30),
+    );
+  }
+  await late.addAudio(sine(2));
+  paths.add(await late.finish(end: const Duration(seconds: 2)));
+
   // 5 s of audio under 2 s of video: cut at 2 s.
   final long = await VideoEncoder.open(
     path: '$folder/smoke_audio_long.mp4',

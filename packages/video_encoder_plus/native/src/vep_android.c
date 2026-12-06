@@ -400,10 +400,26 @@ static bool drain_codec(vep_encoder* e, AMediaCodec* codec, bool audio,
     }
     idle = 0;
     if (index == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+      AMediaFormat* format = AMediaCodec_getOutputFormat(codec);
       AMediaFormat** slot = audio ? &e->audio_format : &e->video_format;
       if (*slot == NULL && !e->muxing) {
-        *slot = AMediaCodec_getOutputFormat(codec);
+        *slot = format;
         if (!try_start(e, false)) return false;
+      } else {
+        if (audio && *slot != NULL) {
+          // The format made at open must say what the encoder says.
+          void *mine = NULL, *theirs = NULL;
+          size_t mine_size = 0, theirs_size = 0;
+          AMediaFormat_getBuffer(*slot, "csd-0", &mine, &mine_size);
+          AMediaFormat_getBuffer(format, "csd-0", &theirs, &theirs_size);
+          if (theirs != NULL && (mine_size != theirs_size ||
+                                 memcmp(mine, theirs, mine_size) != 0)) {
+            set_error(e, "the AAC encoder's config differs from the track's");
+            AMediaFormat_delete(format);
+            return false;
+          }
+        }
+        AMediaFormat_delete(format);
       }
       continue;
     }
@@ -490,6 +506,30 @@ static AMediaCodec* create_aac(int32_t rate, int32_t channels,
     return NULL;
   }
   return codec;
+}
+
+// The track format of AAC-LC at rate and channels, with its
+// AudioSpecificConfig, so the muxer can start before the encoder's first
+// output. NULL for a rate AAC has no index for (then the encoder's own
+// format is waited for).
+static AMediaFormat* aac_track_format(int32_t rate, int32_t channels) {
+  static const int32_t kRates[] = {96000, 88200, 64000, 48000, 44100,
+                                   32000, 24000, 22050, 16000, 12000,
+                                   11025, 8000,  7350};
+  int index = -1;
+  for (int i = 0; i < 13; i++) {
+    if (kRates[i] == rate) index = i;
+  }
+  if (index < 0) return NULL;
+  // 5 bits object type (2: LC), 4 bits rate index, 4 bits channels.
+  uint8_t config[2] = {(uint8_t)((2 << 3) | (index >> 1)),
+                       (uint8_t)(((index & 1) << 7) | (channels << 3))};
+  AMediaFormat* format = AMediaFormat_new();
+  AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, "audio/mp4a-latm");
+  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_SAMPLE_RATE, rate);
+  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, channels);
+  AMediaFormat_setBuffer(format, "csd-0", config, sizeof(config));
+  return format;
 }
 
 // A free input buffer of codec, draining output while there is none.
@@ -649,10 +689,14 @@ static bool end_audio(vep_encoder* e, int64_t us) {
   if (e->audio_mode == AUDIO_COPY) return copy_until(e, us);
   int64_t limit = frames_before(e, us);
   if (e->audio_mode == AUDIO_DECODE && !decode_until(e, limit)) return false;
-  // No audio at all: a silent track, so the track has a format.
-  if (e->pcm_written == 0 && e->pcm.length == e->pcm_offset &&
-      !pcm_queue(e, NULL, limit)) {
-    return false;
+  // No audio at all: a silent track as long as the video, a second at
+  // a time.
+  if (e->pcm_written == 0 && e->pcm.length == e->pcm_offset) {
+    while (e->pcm_written < limit) {
+      int64_t frames = limit - e->pcm_written;
+      if (frames > e->audio_rate) frames = e->audio_rate;
+      if (!pcm_queue(e, NULL, frames) || !encode_pcm(e, limit)) return false;
+    }
   }
   if (!encode_pcm(e, limit)) return false;
   ssize_t index = audio_input(e, e->audio_codec);
@@ -727,6 +771,7 @@ static int32_t open_audio_file(vep_encoder* e) {
       return VEP_E_UNSUPPORTED;
     }
     e->audio_mode = AUDIO_DECODE;
+    e->audio_format = aac_track_format(e->audio_rate, e->audio_channels);
     return VEP_OK;
   }
   set_error(e, "the file has no audio track");
@@ -897,6 +942,7 @@ static int32_t configure(vep_encoder* e) {
       return VEP_E_UNSUPPORTED;
     }
     e->audio_mode = AUDIO_PCM;
+    e->audio_format = aac_track_format(e->audio_rate, e->audio_channels);
   } else if (e->audio_path != NULL) {
     return open_audio_file(e);
   }
