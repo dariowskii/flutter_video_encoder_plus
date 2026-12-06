@@ -36,7 +36,7 @@ from the widgets your app already has.
 | **H.264, HEVC** | ✅ | ✅ | ✅ | ✅ |
 | **Transparent video** (HEVC alpha, MOV) | ✅ | ✅ | ❌ | ❌ |
 | **Audio** | ✅ | ✅ | ✅ | ✅ |
-| **Tested** | simulator | `flutter test` | emulator | — |
+| **Tested** | device + simulator | `flutter test` | emulator | — |
 
 ¹ Set `minSdk = 26` in your app.
 
@@ -111,7 +111,8 @@ What has actually been run, as of December 2026:
 | macOS 27.2, Apple silicon | `flutter test`, 5 tests; files checked with ffprobe | A widget animated over time becomes a video of the right length and colours. `isStatic` skips frames (3 frames built and encoded instead of 90). Cancelling deletes the file. Odd sizes are refused. |
 | Android 17 emulator, arm64 | smoke app | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
 | iOS 27.2 simulator (iPhone 18 Pro) | smoke app | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
-| Android device, iPhone | — | `WidgetVideo` not run yet. |
+| iOS 27.2.1, iPhone Air (profile build) | smoke app; file copied off the device | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
+| Android device | — | `WidgetVideo` not run yet. |
 
 For the encoder underneath, see
 [what `video_encoder_plus` has been tested on](https://github.com/dariowskii/flutter_video_encoder_plus/tree/main/packages/video_encoder_plus#tested).
