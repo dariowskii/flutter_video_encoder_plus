@@ -5,6 +5,11 @@
 // vImage and queues it. Everything else runs on one serial queue per
 // encoder, which also makes every callback, so a terminal event is
 // always the last one.
+//
+// Audio (PCM to AAC, or the track of a file) is written on the same
+// queue, at most a second ahead of the video: AVAssetWriter interleaves
+// its inputs and would stall an input that runs too far ahead. When the
+// video is finished, the rest of the audio up to the end is written.
 #import <AVFoundation/AVFoundation.h>
 #import <Accelerate/Accelerate.h>
 #import <CoreMedia/CoreMedia.h>
@@ -75,6 +80,14 @@ typedef NS_ENUM(int, VEPState) {
   BOOL _hasWrittenFrame;
   int64_t _lastDelta;  // pts gap before the last frame, 0 if none
   CVPixelBufferRef _lastBuffer;  // retained, to repeat at the end
+  // Audio, queue only. PCM: samples received and not yet written, from
+  // _pcmOffset bytes in. File: the next sample read, not yet written.
+  NSMutableData* _pcm;
+  NSUInteger _pcmOffset;
+  int64_t _pcmWritten;  // frames handed to the writer
+  CMAudioFormatDescriptionRef _pcmFormat;
+  CMSampleBufferRef _fileSample;
+  BOOL _audioDone;
   char _error[256];
 }
 @property(nonatomic, copy) NSString* path;
@@ -82,6 +95,9 @@ typedef NS_ENUM(int, VEPState) {
 @property(nonatomic, strong) AVAssetWriter* writer;
 @property(nonatomic, strong) AVAssetWriterInput* input;
 @property(nonatomic, strong) AVAssetWriterInputPixelBufferAdaptor* adaptor;
+@property(nonatomic, strong) AVAssetWriterInput* audioInput;
+@property(nonatomic, strong) AVAssetReader* audioReader;
+@property(nonatomic, strong) AVAssetReaderOutput* audioOutput;
 @end
 
 @implementation VEPEncoder
@@ -98,6 +114,8 @@ typedef NS_ENUM(int, VEPState) {
 - (void)dealloc {
   if (_lastBuffer != NULL) CVPixelBufferRelease(_lastBuffer);
   if (_pool != NULL) CVPixelBufferPoolRelease(_pool);
+  if (_pcmFormat != NULL) CFRelease(_pcmFormat);
+  if (_fileSample != NULL) CFRelease(_fileSample);
 }
 
 // Queue only. Reports a terminal event exactly once.
@@ -112,6 +130,15 @@ typedef NS_ENUM(int, VEPState) {
   }
   self.input = nil;
   self.adaptor = nil;
+  [self.audioReader cancelReading];
+  self.audioReader = nil;
+  self.audioOutput = nil;
+  self.audioInput = nil;
+  _pcm = nil;
+  if (_fileSample != NULL) {
+    CFRelease(_fileSample);
+    _fileSample = NULL;
+  }
   self.writer = nil;
   if (_lastBuffer != NULL) {
     CVPixelBufferRelease(_lastBuffer);
@@ -148,6 +175,8 @@ typedef NS_ENUM(int, VEPState) {
   _lastDelta = _hasWrittenFrame ? pts - _lastWrittenPts : 0;
   _lastWrittenPts = pts;
   _hasWrittenFrame = YES;
+  [self pumpAudioUntil:CMTimeMake(pts + _config.timescale, _config.timescale)
+                  wait:NO];
   if (_lastBuffer != buffer) {
     CVPixelBufferRetain(buffer);
     if (_lastBuffer != NULL) CVPixelBufferRelease(_lastBuffer);
@@ -177,7 +206,13 @@ typedef NS_ENUM(int, VEPState) {
     if (atomic_load(&_state) == VEPStateDone) return;
   }
   [self.input markAsFinished];
-  [self.writer endSessionAtSourceTime:CMTimeMake(end, _config.timescale)];
+  // The video is complete: the writer now takes the rest of the audio
+  // up to the end, which drops what lies past it.
+  CMTime endTime = CMTimeMake(end, _config.timescale);
+  [self pumpAudioUntil:endTime wait:YES];
+  if (atomic_load(&_state) == VEPStateDone) return;
+  [self.audioInput markAsFinished];
+  [self.writer endSessionAtSourceTime:endTime];
   AVAssetWriter* writer = self.writer;
   [writer finishWritingWithCompletionHandler:^{
     dispatch_async(self.queue, ^{
@@ -190,6 +225,106 @@ typedef NS_ENUM(int, VEPState) {
       }
     });
   }];
+}
+
+// Queue only. Waits for the audio input to take more; NO when it should
+// not wait (or failed: then the encoder is terminated).
+- (BOOL)audioReady:(BOOL)wait {
+  int waited = 0;
+  while (!self.audioInput.isReadyForMoreMediaData) {
+    if (!wait || self.writer.status == AVAssetWriterStatusFailed) {
+      if (self.writer.status == AVAssetWriterStatusFailed) {
+        [self fail:VEP_E_ENCODER
+            message:self.writer.error.localizedDescription ?: @"audio failed"];
+      }
+      return NO;
+    }
+    if (++waited > 10000) {  // 10 s
+      [self fail:VEP_E_ENCODER message:@"audio encoder stalled"];
+      return NO;
+    }
+    usleep(1000);
+  }
+  return YES;
+}
+
+// Queue only. Writes the audio that starts before limit: PCM received so
+// far, or the file's samples. With wait, waits for the writer; without,
+// stops when the writer wants video first.
+- (void)pumpAudioUntil:(CMTime)limit wait:(BOOL)wait {
+  if (self.audioInput == nil || _audioDone) return;
+  if (_pcm != nil) {
+    [self pumpPcmUntil:limit wait:wait];
+  } else {
+    [self pumpFileUntil:limit wait:wait];
+  }
+}
+
+- (void)pumpPcmUntil:(CMTime)limit wait:(BOOL)wait {
+  int32_t rate = _config.audio_sample_rate;
+  NSUInteger frameBytes = (NSUInteger)_config.audio_channels * 2;
+  // Frames before limit, in the sample rate's ticks.
+  int64_t limitFrames = CMTimeConvertScale(limit, rate,
+                                           kCMTimeRoundingMethod_RoundAwayFromZero)
+                            .value;
+  while (atomic_load(&_state) != VEPStateDone) {
+    int64_t pending = (int64_t)((_pcm.length - _pcmOffset) / frameBytes);
+    int64_t frames = MIN(pending, MIN(4096, limitFrames - _pcmWritten));
+    if (frames <= 0) break;
+    if (![self audioReady:wait]) return;
+    CMSampleBufferRef sample = NULL;
+    size_t bytes = (size_t)(frames * (int64_t)frameBytes);
+    CMBlockBufferRef block = NULL;
+    OSStatus status = CMBlockBufferCreateWithMemoryBlock(
+        kCFAllocatorDefault, NULL, bytes, kCFAllocatorDefault, NULL, 0, bytes,
+        kCMBlockBufferAssureMemoryNowFlag, &block);
+    if (status == noErr) {
+      status = CMBlockBufferReplaceDataBytes(
+          (const uint8_t*)_pcm.bytes + _pcmOffset, block, 0, bytes);
+    }
+    if (status == noErr) {
+      status = CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+          kCFAllocatorDefault, block, _pcmFormat, (CMItemCount)frames,
+          CMTimeMake(_pcmWritten, rate), NULL, &sample);
+    }
+    if (block != NULL) CFRelease(block);
+    BOOL appended = status == noErr && [self.audioInput appendSampleBuffer:sample];
+    if (sample != NULL) CFRelease(sample);
+    if (!appended) {
+      [self fail:VEP_E_ENCODER
+          message:self.writer.error.localizedDescription ?: @"cannot append audio"];
+      return;
+    }
+    _pcmWritten += frames;
+    _pcmOffset += bytes;
+  }
+  // Drop consumed bytes now and then, not on every chunk.
+  if (_pcmOffset > (1u << 20)) {
+    [_pcm replaceBytesInRange:NSMakeRange(0, _pcmOffset) withBytes:NULL length:0];
+    _pcmOffset = 0;
+  }
+}
+
+- (void)pumpFileUntil:(CMTime)limit wait:(BOOL)wait {
+  while (atomic_load(&_state) != VEPStateDone) {
+    if (_fileSample == NULL) {
+      _fileSample = [self.audioOutput copyNextSampleBuffer];
+      if (_fileSample == NULL) {  // end of the file's track
+        _audioDone = YES;
+        return;
+      }
+    }
+    CMTime time = CMSampleBufferGetPresentationTimeStamp(_fileSample);
+    if (CMTimeCompare(time, limit) >= 0) return;
+    if (![self audioReady:wait]) return;
+    if (![self.audioInput appendSampleBuffer:_fileSample]) {
+      [self fail:VEP_E_ENCODER
+          message:self.writer.error.localizedDescription ?: @"cannot append audio"];
+      return;
+    }
+    CFRelease(_fileSample);
+    _fileSample = NULL;
+  }
 }
 
 @end
@@ -285,6 +420,116 @@ static vep_encoder* refuse(int32_t* out_code, int32_t code) {
   return NULL;
 }
 
+static NSDictionary* aac_settings(double rate, int channels, int64_t bitrate) {
+  return @{
+    AVFormatIDKey : @(kAudioFormatMPEG4AAC),
+    AVSampleRateKey : @(rate),
+    AVNumberOfChannelsKey : @(channels),
+    AVEncoderBitRateKey : @(bitrate),
+  };
+}
+
+// PCM in: an AAC input and the format of the samples Dart sends.
+static int32_t add_pcm_audio(VEPEncoder* impl, AVAssetWriter* writer) {
+  const vep_config* c = &impl->_config;
+  NSDictionary* settings =
+      aac_settings(c->audio_sample_rate, c->audio_channels, c->audio_bitrate);
+  if (![writer canApplyOutputSettings:settings forMediaType:AVMediaTypeAudio]) {
+    return VEP_E_UNSUPPORTED;
+  }
+  AudioStreamBasicDescription pcm = {
+      .mSampleRate = c->audio_sample_rate,
+      .mFormatID = kAudioFormatLinearPCM,
+      .mFormatFlags =
+          kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+      .mBytesPerPacket = (UInt32)(2 * c->audio_channels),
+      .mFramesPerPacket = 1,
+      .mBytesPerFrame = (UInt32)(2 * c->audio_channels),
+      .mChannelsPerFrame = (UInt32)c->audio_channels,
+      .mBitsPerChannel = 16,
+  };
+  if (CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &pcm, 0, NULL, 0,
+                                     NULL, NULL, &impl->_pcmFormat) != noErr) {
+    return VEP_E_ENCODER;
+  }
+  AVAssetWriterInput* input =
+      [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio
+                                         outputSettings:settings];
+  input.expectsMediaDataInRealTime = NO;
+  if (![writer canAddInput:input]) return VEP_E_UNSUPPORTED;
+  [writer addInput:input];
+  impl.audioInput = input;
+  impl->_pcm = [NSMutableData data];
+  return VEP_OK;
+}
+
+// Audio file in: AAC is copied as is; other formats are decoded and
+// encoded to AAC.
+static int32_t add_file_audio(VEPEncoder* impl, AVAssetWriter* writer,
+                              NSString* path) {
+  if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+    strlcpy(impl->_error, "audio file not found", sizeof(impl->_error));
+    return VEP_E_IO;
+  }
+  AVURLAsset* asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path]
+                                          options:nil];
+  __block NSArray<AVAssetTrack*>* tracks = nil;
+  dispatch_semaphore_t loaded = dispatch_semaphore_create(0);
+  [asset loadTracksWithMediaType:AVMediaTypeAudio
+               completionHandler:^(NSArray<AVAssetTrack*>* found, NSError* e) {
+                 tracks = found;
+                 dispatch_semaphore_signal(loaded);
+               }];
+  dispatch_semaphore_wait(loaded, DISPATCH_TIME_FOREVER);
+  AVAssetTrack* track = tracks.firstObject;
+  if (track == nil) {
+    strlcpy(impl->_error, "no audio track in the file", sizeof(impl->_error));
+    return VEP_E_ARGUMENT;
+  }
+  CMFormatDescriptionRef format =
+      (__bridge CMFormatDescriptionRef)track.formatDescriptions.firstObject;
+  const AudioStreamBasicDescription* source =
+      format != NULL ? CMAudioFormatDescriptionGetStreamBasicDescription(format)
+                     : NULL;
+  if (source == NULL) return VEP_E_UNSUPPORTED;
+  BOOL copy = source->mFormatID == kAudioFormatMPEG4AAC;
+  NSDictionary* readSettings = nil;
+  NSDictionary* writeSettings = nil;
+  if (!copy) {
+    if (source->mChannelsPerFrame > 2) return VEP_E_UNSUPPORTED;
+    readSettings = @{
+      AVFormatIDKey : @(kAudioFormatLinearPCM),
+      AVLinearPCMBitDepthKey : @16,
+      AVLinearPCMIsFloatKey : @NO,
+      AVLinearPCMIsBigEndianKey : @NO,
+      AVLinearPCMIsNonInterleaved : @NO,
+    };
+    writeSettings = aac_settings(source->mSampleRate,
+                                 (int)source->mChannelsPerFrame, 128000);
+  }
+  NSError* error = nil;
+  AVAssetReader* reader = [AVAssetReader assetReaderWithAsset:asset
+                                                        error:&error];
+  if (reader == nil) return VEP_E_IO;
+  AVAssetReaderTrackOutput* output =
+      [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track
+                                                 outputSettings:readSettings];
+  if (![reader canAddOutput:output]) return VEP_E_UNSUPPORTED;
+  [reader addOutput:output];
+  AVAssetWriterInput* input =
+      [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio
+                                         outputSettings:writeSettings
+                                       sourceFormatHint:copy ? format : NULL];
+  input.expectsMediaDataInRealTime = NO;
+  if (![writer canAddInput:input]) return VEP_E_UNSUPPORTED;
+  [writer addInput:input];
+  if (![reader startReading]) return VEP_E_IO;
+  impl.audioReader = reader;
+  impl.audioOutput = output;
+  impl.audioInput = input;
+  return VEP_OK;
+}
+
 vep_encoder* vep_encoder_open(const char* path, const vep_config* config,
                               const char* audio_path, int64_t user,
                               vep_callback callback, int32_t* out_code) {
@@ -295,10 +540,6 @@ vep_encoder* vep_encoder_open(const char* path, const vep_config* config,
     }
     if (code == VEP_OK && audio_path != NULL && config->audio_sample_rate > 0) {
       code = VEP_E_ARGUMENT;  // one audio source
-    }
-    // TODO(audio): not wired yet.
-    if (code == VEP_OK && (audio_path != NULL || config->audio_sample_rate > 0)) {
-      code = VEP_E_UNSUPPORTED;
     }
     NSDictionary* settings = nil;
     if (code == VEP_OK) code = output_settings(config, &settings);
@@ -334,6 +575,16 @@ vep_encoder* vep_encoder_open(const char* path, const vep_config* config,
     input.expectsMediaDataInRealTime = NO;
     if (![writer canAddInput:input]) return refuse(out_code, VEP_E_UNSUPPORTED);
     [writer addInput:input];
+    if (audio_path != NULL) {
+      code = add_file_audio(impl, writer,
+                            [NSString stringWithUTF8String:audio_path]);
+    } else if (config->audio_sample_rate > 0) {
+      code = add_pcm_audio(impl, writer);
+    }
+    if (code != VEP_OK) {
+      [impl.audioReader cancelReading];
+      return refuse(out_code, code);
+    }
     AVAssetWriterInputPixelBufferAdaptor* adaptor =
         [AVAssetWriterInputPixelBufferAdaptor
             assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input
@@ -434,10 +685,28 @@ void vep_encoder_output_size(vep_encoder* encoder, int32_t* width,
 
 int32_t vep_encoder_append_audio(vep_encoder* encoder, const int16_t* pcm,
                                  int32_t frames) {
-  (void)pcm;
-  (void)frames;
-  if (encoder == NULL) return VEP_E_ARGUMENT;
-  return VEP_E_UNSUPPORTED;  // TODO(audio)
+  if (encoder == NULL || (pcm == NULL && frames > 0) || frames < 0) {
+    return VEP_E_ARGUMENT;
+  }
+  VEPEncoder* impl = impl_of(encoder);
+  if (impl->_config.audio_sample_rate <= 0) return VEP_E_STATE;
+  if (atomic_load(&impl->_state) != VEPStateOpen) return VEP_E_STATE;
+  NSData* data = [NSData
+      dataWithBytes:pcm
+             length:(NSUInteger)frames * (NSUInteger)impl->_config.audio_channels *
+                    2];
+  dispatch_async(impl.queue, ^{
+    @autoreleasepool {
+      if (atomic_load(&impl->_state) == VEPStateDone) return;
+      [impl->_pcm appendData:data];
+      // Up to a second past the video written so far.
+      int64_t ahead = impl->_hasWrittenFrame ? impl->_lastWrittenPts : 0;
+      [impl pumpAudioUntil:CMTimeMake(ahead + impl->_config.timescale,
+                                      impl->_config.timescale)
+                      wait:NO];
+    }
+  });
+  return VEP_OK;
 }
 
 int32_t vep_encoder_free_slots(vep_encoder* encoder) {
