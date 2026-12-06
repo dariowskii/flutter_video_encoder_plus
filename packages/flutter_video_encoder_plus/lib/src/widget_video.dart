@@ -25,6 +25,9 @@ abstract final class WidgetVideo() {
   /// [config] sets codec, bitrate, container and the rest; its width,
   /// height and frame rate are replaced by the ones above.
   ///
+  /// Rendering starts once the app has drawn its first frame (see
+  /// [OffscreenRenderer.toImage]).
+  ///
   /// [wrap] gives the off-screen widgets what an app normally provides
   /// (see [OffscreenRenderer.wrapFrom]). Load asynchronous pictures
   /// before calling, for example with `precacheImage`.

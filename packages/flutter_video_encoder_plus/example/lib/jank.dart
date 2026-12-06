@@ -79,8 +79,8 @@ Future<Map<String, Object>> _export(
     (t) => t.frameNumber > firstFrame && t.frameNumber <= lastFrame,
   );
 
-  final refresh = ui.PlatformDispatcher.instance.views.first.display
-      .refreshRate;
+  final refresh =
+      ui.PlatformDispatcher.instance.views.first.display.refreshRate;
   final budgetMs = 1000 / refresh;
   final starts = [
     for (final t in timings) t.timestampInMicroseconds(.vsyncStart) / 1000,

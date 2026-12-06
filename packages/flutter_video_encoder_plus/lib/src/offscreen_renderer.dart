@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -141,11 +142,32 @@ class OffscreenRenderer({
   }
 
   /// Rasterises what [paint] painted last.
-  Future<ui.Image> toImage() => _boundary.toImage(pixelRatio: pixelRatio);
+  ///
+  /// Waits first, if needed, until the app has drawn its first frame:
+  /// before that, Impeller's OpenGL ES backend (Android) has no GL
+  /// context on the raster thread and reading a picture back crashes
+  /// the app. An export started at launch therefore begins once the
+  /// app is on screen.
+  Future<ui.Image> toImage() async {
+    await _firstFrame();
+    return await _boundary.toImage(pixelRatio: pixelRatio);
+  }
 
   /// Returns what [paint] painted last at once; the GPU rasterises it
   /// later, when the image is first used.
+  ///
+  /// Call it only once the app has drawn its first frame
+  /// ([WidgetsBinding.firstFrameRasterized]); see [toImage].
   ui.Image toImageSync() => _boundary.toImageSync(pixelRatio: pixelRatio);
+
+  // Completes once the app has rasterised its first frame. flutter test
+  // never reports rasterised frames, and needs no wait.
+  static Future<void> _firstFrame() async {
+    final binding = WidgetsBinding.instance;
+    if (binding.firstFrameRasterized) return;
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    await binding.waitUntilFirstFrameRasterized;
+  }
 
   /// Paints [widget] and rasterises it.
   Future<ui.Image> render(Widget widget) {

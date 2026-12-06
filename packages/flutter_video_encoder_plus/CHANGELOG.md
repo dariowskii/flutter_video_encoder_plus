@@ -9,4 +9,7 @@ First release.
 * `OffscreenRenderer`: widgets to `ui.Image`s in a render tree of its
   own; `wrapFrom` gives it the app's theme, localizations and media
   query.
+* Off-screen rendering waits for the app's first rasterised frame, so
+  an export started at launch does not crash Impeller's OpenGL ES
+  backend on Android.
 * Re-exports `video_encoder_plus`.

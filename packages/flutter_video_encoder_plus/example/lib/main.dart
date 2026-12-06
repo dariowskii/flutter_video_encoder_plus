@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_encoder_benchmark/benchmark.dart';
+import 'package:video_encoder_benchmark/crash.dart';
 import 'package:video_encoder_benchmark/jank.dart';
 import 'package:video_encoder_benchmark/smoke.dart';
 import 'package:video_encoder_plus/benchmark.dart';
@@ -15,6 +16,9 @@ void main() => runApp(const BenchmarkApp());
 
 /// Runs only [encodeSmoke] (`--dart-define=SMOKE=true`).
 const smokeOnly = bool.fromEnvironment('SMOKE');
+
+/// Renders one variant with [renderVariant] (`--dart-define=CRASH=x`).
+const crashVariant = String.fromEnvironment('CRASH');
 
 /// Runs only [measureJank] (`--dart-define=JANK=true`).
 const jankOnly = bool.fromEnvironment('JANK');
@@ -70,6 +74,12 @@ class _BenchmarkAppState() extends State<BenchmarkApp> {
     };
     _log('BENCH ${jsonEncode({'device': device})}');
     try {
+      if (crashVariant.isNotEmpty) {
+        final result = await renderVariant(crashVariant);
+        _log('BENCH ${jsonEncode({'crash': crashVariant, 'result': result})}');
+        _log('BENCH {"done":true}');
+        return;
+      }
       if (jankOnly) {
         _log('BENCH ${jsonEncode({'jank': await measureJank()})}');
         _log('BENCH {"done":true}');

@@ -75,6 +75,10 @@ Future<String> exportCard(BuildContext context, String path) {
 `wrapFrom` reads what it needs from `context` at once, so the export
 can outlive the screen that started it.
 
+Rendering starts once the app has drawn its first frame: before that,
+Impeller's OpenGL ES backend on Android cannot read pictures back, and
+trying crashes the app.
+
 `builder` gets the time of each frame. Animations must be functions of
 that time: tickers and `AnimationController`s do not run off screen.
 Load images first, for example with `precacheImage`, since nothing waits
