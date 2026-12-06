@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_video_encoder_plus/flutter_video_encoder_plus.dart';
+import 'package:material_ui/material_ui.dart';
 // The padding check forces the fallback through the native encoder's
 // test flag, which the public API does not expose.
 // ignore: implementation_imports
@@ -8,9 +10,8 @@ import 'package:video_encoder_plus/src/native/bindings.dart';
 // Same reason: NativeVideoEncoder.open takes the test flags.
 // ignore: implementation_imports
 import 'package:video_encoder_plus/src/native/native_encoder.dart';
-import 'package:video_encoder_plus/video_encoder_plus.dart';
 
-/// Writes small known videos with synthetic frames (no `toImage`), for
+/// Writes small known videos (synthetic frames, and one widget), for
 /// checking a backend's output on the host with ffprobe. Returns the
 /// paths written; the files stay in the temporary folder.
 Future<List<String>> encodeSmoke() async {
@@ -115,6 +116,32 @@ Future<List<String>> encodeSmoke() async {
     await padded.addFrame(frame, at: .zero);
     paths.add(await padded.finish(end: const Duration(seconds: 1)));
   }
+
+  // A widget over time through WidgetVideo: top half white, bottom red,
+  // green, then blue, one second each.
+  paths.add(
+    await WidgetVideo.render(
+      path: '$folder/smoke_widget.mp4',
+      size: const Size(360, 640),
+      pixelRatio: 3,
+      duration: const Duration(seconds: 3),
+      builder: (t) => Column(
+        crossAxisAlignment: .stretch,
+        children: [
+          const Expanded(child: ColoredBox(color: Color(0xFFFFFFFF))),
+          Expanded(
+            child: ColoredBox(
+              color: switch (t.inMilliseconds) {
+                < 1000 => const Color(0xFFFF0000),
+                < 2000 => const Color(0xFF00FF00),
+                _ => const Color(0xFF0000FF),
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   // Cancel: no file left.
   final cancelled = await VideoEncoder.open(

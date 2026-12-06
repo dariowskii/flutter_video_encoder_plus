@@ -102,6 +102,33 @@ class const EncoderConfig({
   /// Creates an [EncoderConfig].
   this;
 
+  /// A copy with the given fields replaced.
+  EncoderConfig copyWith({
+    int? width,
+    int? height,
+    VideoCodec? codec,
+    VideoProfile? profile,
+    int? bitrate,
+    Duration? keyframeInterval,
+    ColorSpace? color,
+    VideoContainer? container,
+    int? frameRate,
+    bool? alpha,
+    AudioConfig? audio,
+  }) => EncoderConfig(
+    width: width ?? this.width,
+    height: height ?? this.height,
+    codec: codec ?? this.codec,
+    profile: profile ?? this.profile,
+    bitrate: bitrate ?? this.bitrate,
+    keyframeInterval: keyframeInterval ?? this.keyframeInterval,
+    color: color ?? this.color,
+    container: container ?? this.container,
+    frameRate: frameRate ?? this.frameRate,
+    alpha: alpha ?? this.alpha,
+    audio: audio ?? this.audio,
+  );
+
   /// What is wrong with these settings; empty when they are usable.
   List<String> get problems => [
     if (width <= 0 || height <= 0) 'width and height must be positive',

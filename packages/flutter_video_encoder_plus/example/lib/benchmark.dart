@@ -4,9 +4,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
-import 'package:video_encoder_benchmark/offscreen_renderer.dart';
+import 'package:flutter_video_encoder_plus/flutter_video_encoder_plus.dart';
 import 'package:video_encoder_benchmark/scene.dart';
-import 'package:video_encoder_plus/video_encoder_plus.dart';
 
 /// One benchmark case: a picture size and how many frames to make.
 class const BenchmarkCase({

@@ -11,6 +11,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  flutter_video_encoder_plus: ^0.0.1-dev
   material_ui: ^1.1.0
   video_encoder_plus: ^0.0.1-dev
 
