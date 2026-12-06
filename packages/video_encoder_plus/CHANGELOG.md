@@ -9,7 +9,8 @@ First release.
 * Held frames cost nothing; `finish(end:)` holds the last one.
 * Bounded memory for frames: a few native slots, `addFrame` waits when
   they are all busy.
-* AAC audio from 16-bit PCM or from a file; HEVC with alpha on Apple
+* AAC audio from 16-bit PCM, given in step with the frames (at most
+  `VideoEncoder.maxAudioLead` ahead), or from a file; HEVC with alpha on Apple
   platforms; padding to sizes the Android encoder accepts.
 * Errors carry a `VideoEncoderErrorCode` and the platform's reason.
 * Limits as constants: `EncoderConfig.maxDimension`,

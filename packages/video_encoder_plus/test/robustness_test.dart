@@ -201,6 +201,38 @@ void main() {
           );
         });
 
+        test('audio may run at most maxAudioLead past the frames', () async {
+          const rate = 8000;
+          final encoder = await open(
+            out('lead.mp4'),
+            config: _config.copyWith(
+              audio: const AudioConfig(sampleRate: rate, channels: 1),
+            ),
+          );
+          addTearDown(encoder.cancel);
+          final lead = VideoEncoder.maxAudioLead.inSeconds;
+          // Up to the limit before any frame.
+          await encoder.addAudio(Int16List(rate * lead));
+          await expectLater(
+            encoder.addAudio(Int16List(1)),
+            throwsA(
+              _code(.argument).having(
+                (e) => e.message,
+                'message',
+                contains('add frames first'),
+              ),
+            ),
+          );
+          // A frame at 3 s moves the limit by 3 s.
+          await encoder.addFrame(_frame(1), at: Duration.zero);
+          await encoder.addFrame(_frame(2), at: const Duration(seconds: 3));
+          await encoder.addAudio(Int16List(rate * 3));
+          await expectLater(
+            encoder.addAudio(Int16List(1)),
+            throwsA(_code(.argument)),
+          );
+        });
+
         test('a refused open keeps the file already there', () async {
           final path = out('keep.mp4');
           File(path).writeAsStringSync('previous');

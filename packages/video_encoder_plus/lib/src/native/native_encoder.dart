@@ -125,6 +125,8 @@ final class NativeVideoEncoder._(
 
   // Caller side: the last frame time given, and its tick.
   Duration? _lastAt;
+  // Audio frames (samples per channel) added so far.
+  var _audioFrames = 0;
   int? _lastTick;
 
   int get _frameBytes => config.width * config.height * 4;
@@ -249,6 +251,17 @@ final class NativeVideoEncoder._(
       );
     }
     if (_closed) _throwClosed();
+    final frames = samples.length ~/ channels;
+    checkAudioLead(
+      given: _audioFrames,
+      samples: frames,
+      sampleRate: config.audio!.sampleRate,
+      videoUs: switch (_lastTick) {
+        null => 0,
+        final tick => tick * Duration.microsecondsPerSecond ~/ encoderTimescale,
+      },
+    );
+    _audioFrames += frames;
     await _check(
       vep_encoder_append_audio(
         _handle,

@@ -161,14 +161,16 @@ final encoder = await VideoEncoder.open(
 await encoder.addAudio(samples); // Int16List
 ```
 
-Samples follow each other without gaps, the first at time zero, and can
-be pushed before, between or after frames. Audio past the end of the
-video is dropped; shorter audio leaves the rest of the video silent. A
-track that never gets samples is silence as long as the video.
+Samples follow each other without gaps, the first at time zero. Audio
+past the end of the video is dropped; shorter audio leaves the rest of
+the video silent. A track that never gets samples is silence as long as
+the video.
 
-`addAudio` does not wait: samples are held until the video reaches
-their time. Push audio in step with the frames; a whole song pushed
-before the first frame stays in memory until the frames catch up.
+Give audio in step with the frames: what `addAudio` has received may
+end at most `VideoEncoder.maxAudioLead` (10 s) after the last frame's
+time, so memory stays bounded. Samples that would go further are
+refused with `argument`; add frames first. To keep a picture on screen
+under longer audio, add the same frame again: held frames cost little.
 
 From a file:
 
@@ -256,7 +258,7 @@ What has actually been run, as of December 2026:
 
 | Platform | How | What was checked |
 |---|---|---|
-| macOS 27.2, Apple silicon (Xcode 27.2) | `dart test`, 104 tests; files checked with ffprobe/ffmpeg 9.0.2 | Every encoder and audio case on both the native and the ffmpeg backend. Frame counts and timestamps, held frames, exact durations, colours after the round trip, colour tags, profile, HEVC in MOV. HEVC alpha read back with AVFoundation (native). AAC from PCM and from `.m4a`/`.wav` files: length, volume, clean decode. Cut and silent tracks. Cancel and failures leave no file; error codes. Image decoding with ImageIO and with ffmpeg (EXIF rotation, cover crop, transparency). The command line: manifest, pattern, raw stdin, Ctrl-C. A failure forced mid-stream, cancel racing finish, paths with dashes, colons and accents, refused opens that keep the old file. |
+| macOS 27.2, Apple silicon (Xcode 27.2) | `dart test`, 108 tests; files checked with ffprobe/ffmpeg 9.0.2 | Every encoder and audio case on both the native and the ffmpeg backend. Frame counts and timestamps, held frames, exact durations, colours after the round trip, colour tags, profile, HEVC in MOV. HEVC alpha read back with AVFoundation (native). AAC from PCM and from `.m4a`/`.wav` files: length, volume, clean decode. Cut and silent tracks. Cancel and failures leave no file; error codes. Image decoding with ImageIO and with ffmpeg (EXIF rotation, cover crop, transparency). The command line: manifest, pattern, raw stdin, Ctrl-C. A failure forced mid-stream, cancel racing finish, paths with dashes, colons and accents, refused opens that keep the old file. Audio refused past `maxAudioLead`. An encoder left open keeps its process alive; isolates killed while encoding do not crash the process. |
 | iOS 27.2.1, iPhone Air (profile build), before the 0.1.0 review fixes | smoke app and benchmark app; files copied off the device and checked with ffprobe/ffmpeg on the Mac | The same smoke cases as the simulator, on the hardware encoder: exact durations and held frames, colours, orientation, High and Main profiles, the 7 audio cases (exactly 2.000 s), clean decodes. The benchmark encodes H.264 at 1080×1920 and 1080×1350. The test suite does not run on the device. |
 | iOS 27.2 simulator (iPhone 18 Pro) | smoke app; files checked with ffprobe/ffmpeg on the Mac | The Android smoke cases except padding: durations and held frames, colours, orientation, High and Main profiles, cancel, the 7 audio cases (exactly 2.000 s: the AAC priming is compensated), audio file errors. |
 | Android 17 emulator, arm64 (software encoder) | smoke app; files pulled and checked with ffprobe/ffmpeg on the Mac | Durations and held frames, colours, orientation, Main profile, cancel, padding (1080×1350 to 1088×1360). 7 audio cases: PCM, cut, short, silent, late, AAC copy, WAV. Audio file errors. |
@@ -278,8 +280,6 @@ What has actually been run, as of December 2026:
   through a GL surface, and some hardware encoders convert with their
   own matrix whatever the BT.709 or BT.601 tag says. Checked on the
   emulator only.
-- **Audio memory:** `addAudio` has no back-pressure (see
-  [Audio](#audio)).
 - **ffmpeg backend paths:** it reads and writes local files only;
   URLs and other ffmpeg protocols are refused.
 - Pictures decoded by ffmpeg (the command line on Windows and Linux)

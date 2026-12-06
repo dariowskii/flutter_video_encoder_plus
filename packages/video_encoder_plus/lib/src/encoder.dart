@@ -79,6 +79,9 @@ enum EncoderBackend() {
 /// Implement this interface only for fakes in tests: members may be
 /// added in minor releases.
 abstract interface class VideoEncoder() {
+  /// How far the audio given to [addAudio] may run past the last frame.
+  static const maxAudioLead = Duration(seconds: 10);
+
   /// Opens an encoder writing to [path]. A file already there is
   /// replaced once the settings and the audio source are accepted; a
   /// refused open leaves it alone.
@@ -170,10 +173,12 @@ abstract interface class VideoEncoder() {
   /// gap, the first at time zero; audio past the end of the video is
   /// dropped.
   ///
-  /// Samples are kept until the video reaches their time, so audio given
-  /// far ahead of the frames (a whole song before the first frame) is
-  /// held in memory until then. Give it in step with the frames to keep
-  /// memory low.
+  /// Give audio in step with the frames: the samples added so far may
+  /// end at most [maxAudioLead] after the last frame's time (after zero
+  /// before the first frame). Samples that would go further are refused
+  /// with [VideoEncoderErrorCode.argument], so memory stays bounded; add
+  /// frames first. To hold a picture under longer audio, add the same
+  /// frame again.
   Future<void> addAudio(Int16List samples);
 
   /// Ends the video at [end], holding the last frame until then. Without

@@ -201,6 +201,8 @@ final class FfmpegVideoEncoder._(
   Uint8List? _held;
   var _heldUs = 0;
   int? _lastUs;
+  // Audio frames (samples per channel) given to addAudio so far.
+  var _audioFramesGiven = 0;
   int? _lastTick;
   var _sentFirst = false;
 
@@ -342,6 +344,14 @@ final class FfmpegVideoEncoder._(
     await _serial(() async {
       _checkOpen();
       if (copy.isEmpty) return;
+      final frames = copy.length ~/ audio.channels;
+      checkAudioLead(
+        given: _audioFramesGiven,
+        samples: frames,
+        sampleRate: audio.sampleRate,
+        videoUs: _held == null ? 0 : _heldUs,
+      );
+      _audioFramesGiven += frames;
       _audioGiven = true;
       _pending.add(copy);
       await _pumpAudio(_held == null ? 0 : _heldUs);
