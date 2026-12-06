@@ -20,8 +20,9 @@ The design, the alternatives considered and the roadmap are in
 - iOS 15+, macOS (AVFoundation).
 - Android 8.0 (API 26)+: set `minSdk = 26` in your app. Below that,
   opening an encoder fails with `unsupported`.
-- Windows, Linux: `ffmpeg` 5.1+ with `libx264`/`libx265` on the `PATH`
-  (or `VIDEO_ENCODER_PLUS_FFMPEG`).
+- Windows, Linux: `ffmpeg` with `libx264`/`libx265` on the `PATH` (or
+  `VIDEO_ENCODER_PLUS_FFMPEG`). 5.1 is the oldest accepted; tested with
+  9.0.2.
 
 ## Development
 

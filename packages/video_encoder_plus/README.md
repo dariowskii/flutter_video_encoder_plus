@@ -35,7 +35,7 @@ For Flutter widgets rendered straight to video, see
 | iOS 15+ | AVAssetWriter (VideoToolbox) | |
 | macOS | AVAssetWriter (VideoToolbox) | Also from `dart test` and `dart run`. |
 | Android 8.0+ (API 26) | NDK MediaCodec + MediaMuxer, frames drawn through EGL | MP4 only, no alpha. Set `minSdk = 26`. |
-| Windows, Linux | A system `ffmpeg` 5.1+ with `libx264`/`libx265` | No alpha. Not yet run on these systems: the backend is tested on macOS. |
+| Windows, Linux | A system `ffmpeg` with `libx264`/`libx265` | No alpha. Releases older than 5.1 are refused; tested with 9.0.2, on macOS only so far. |
 
 `EncoderBackend.ffmpeg` forces the ffmpeg backend anywhere. It runs the
 `ffmpeg` on the `PATH`, or the one named by the
@@ -157,7 +157,7 @@ Calls throw `VideoEncoderException`, whose `error` is one of:
 | `argument` | A setting or argument is not valid: odd size, times going back, an audio file without audio. |
 | `unsupported` | This platform's encoder cannot do it: alpha or MOV on Android, Android below API 26, a desktop without a backend. |
 | `state` | The encoder was already finished, cancelled or failed. |
-| `io` | A file cannot be created, written or read. |
+| `io` | A file cannot be created, written or read (for example, its folder does not exist). |
 | `encoder` | The platform encoder failed. |
 
 ## Command line
@@ -207,6 +207,9 @@ compiles the native library in both cases.
 - Android has been run on the emulator only so far.
 - The ffmpeg backend and the command line have been tested on macOS
   only.
+- Pictures decoded by ffmpeg (the command line on Windows and Linux)
+  ignore colour profiles: a Display P3 photo, such as an iPhone picture,
+  comes out duller than with ImageIO, which converts it to sRGB.
 
 ## How it works
 

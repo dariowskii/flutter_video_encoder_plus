@@ -470,7 +470,24 @@ void main() {
         );
       });
 
-      test('frames of the wrong size and times that go back', () async {
+      test('a folder that does not exist', () async {
+      await expectLater(
+        VideoEncoder.open(
+          backend: backend,
+          path: out('missing/x.mp4'),
+          config: config,
+        ),
+        throwsA(
+          isA<VideoEncoderException>().having(
+            (e) => e.error,
+            'error',
+            VideoEncoderError.io,
+          ),
+        ),
+      );
+    });
+
+    test('frames of the wrong size and times that go back', () async {
         final path = out('bad_frames.mp4');
         final encoder = await VideoEncoder.open(
           path: path,

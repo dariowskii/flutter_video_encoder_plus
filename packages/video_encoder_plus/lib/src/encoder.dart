@@ -102,6 +102,10 @@ abstract interface class VideoEncoder() {
         'give either audioFile or config.audio, not both',
       );
     }
+    final folder = File(path).parent;
+    if (!folder.existsSync()) {
+      throw VideoEncoderException(.io, 'no such folder: ${folder.path}');
+    }
     final native = Platform.isIOS || Platform.isMacOS || Platform.isAndroid;
     return await switch (backend) {
       .native when !native => throw const VideoEncoderException(
