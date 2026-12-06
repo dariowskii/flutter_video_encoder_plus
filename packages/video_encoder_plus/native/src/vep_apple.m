@@ -209,6 +209,16 @@ typedef NS_ENUM(int, VEPState) {
   // The video is complete: the writer now takes the rest of the audio
   // up to the end, which drops what lies past it.
   CMTime endTime = CMTimeMake(end, _config.timescale);
+  // A PCM track never fed: silence as long as the video (as on Android),
+  // not a track without samples, which the writer leaves out.
+  if (_config.audio_sample_rate > 0 && _pcmWritten == 0 &&
+      _pcm.length == _pcmOffset) {
+    int64_t frames = CMTimeConvertScale(endTime, _config.audio_sample_rate,
+                                        kCMTimeRoundingMethod_RoundAwayFromZero)
+                         .value;
+    [_pcm increaseLengthBy:(NSUInteger)frames *
+                           (NSUInteger)_config.audio_channels * 2];
+  }
   [self pumpAudioUntil:endTime wait:YES];
   if (atomic_load(&_state) == VEPStateDone) return;
   [self.audioInput markAsFinished];

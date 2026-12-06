@@ -84,7 +84,7 @@ Provato sull'emulatore con la smoke (`smoke_audio_*.mp4`, controllati con ffprob
 - Il muxer parte quando entrambe le tracce hanno il formato; prima, i campioni si copiano in coda. Il formato AAC-LC (con il suo `csd-0`) si costruisce all'apertura e si confronta con quello dell'encoder quando arriva: così il video non aspetta l'audio in memoria. In coda resta solo l'audio, finché arriva il formato del video.
 - File: AAC copiato così com'è; gli altri formati decodificati con MediaCodec (16 bit, 1-2 canali) e codificati in AAC 128k.
 - **Limite noto:** l'encoder AAC di Android aggiunge 2048 campioni di priming e MPEG4Writer non scrive l'edit list. L'audio codificato da PCM parte quindi in ritardo sul video: misurato 2050 campioni (46,5 ms) all'inizio della sinusoide, decodificando `smoke_audio_pcm.mp4`. Su Apple AVAssetWriter compensa. La copia di un file AAC esterno (con il priming nell'edit list) non è provata: il file copiato nella smoke viene da questo encoder e ha lo stesso ritardo.
-- Il comportamento della traccia configurata e mai riempita su Apple non è ancora provato.
+- Traccia PCM configurata e mai riempita: silenzio lungo quanto il video su entrambi i backend (su Apple AVAssetWriter altrimenti la omette; test `audio_test.dart`).
 
 ## Ordine di lavoro
 

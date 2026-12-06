@@ -170,6 +170,25 @@ void main() {
       expect(_meanVolume(path), lessThan(-80));
     });
 
+    test('an audio track never fed is silence as long as the video', () async {
+      final path = out('silent.mp4');
+      final encoder = await VideoEncoder.open(
+        path: path,
+        config: const EncoderConfig(
+          width: _width,
+          height: _height,
+          audio: AudioConfig(),
+        ),
+      );
+      await _video(encoder);
+      await encoder.finish(end: const Duration(seconds: 2));
+      final streams = _streams(path);
+      expect(streams['audio']?['codec_name'], 'aac');
+      expect(_seconds(streams['audio']!), closeTo(2, .05));
+      expect(_decodeErrors(path), isEmpty);
+      expect(_meanVolume(path), lessThan(-80));
+    });
+
     for (final (name, codec) in [('m4a', 'aac'), ('wav', 'pcm_s16le')]) {
       test('the track of a .$name file ($codec) is added as AAC', () async {
         final source = out('source.$name');
