@@ -7,6 +7,7 @@ environment:
 workspace:
   - packages/video_encoder_plus
   - packages/flutter_video_encoder_plus
+  - packages/flutter_video_encoder_plus/example
 
 dev_dependencies:
   melos: ^8.9.0

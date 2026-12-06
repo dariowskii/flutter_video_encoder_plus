@@ -1,0 +1,22 @@
+name: video_encoder_benchmark
+description: "Phase 0 benchmark of video_encoder_plus: times each stage of turning a widget into encoder input."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  video_encoder_plus: ^0.0.1-dev
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
