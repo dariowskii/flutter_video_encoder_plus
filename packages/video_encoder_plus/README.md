@@ -1,4 +1,22 @@
-# video_encoder_plus
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dariowskii/flutter_video_encoder_plus/main/docs/assets/banner-encoder.png" alt="video_encoder_plus. Frames in. Video out." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://pub.dev/packages/video_encoder_plus"><img src="https://img.shields.io/pub/v/video_encoder_plus?include_prereleases&logo=dart&label=pub&style=flat-square" alt="pub"></a>
+  <a href="https://github.com/dariowskii/flutter_video_encoder_plus/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Dart-%E2%89%A53.13-0175C2?logo=dart&style=flat-square" alt="Dart 3.13 or later">
+  <img src="https://img.shields.io/badge/FFI-build%20hooks-ff8a3d?style=flat-square" alt="FFI and build hooks">
+  <img src="https://img.shields.io/badge/codecs-H.264%20%7C%20HEVC%20%7C%20AAC-555?style=flat-square" alt="H.264, HEVC, AAC">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/iOS-15%2B-000?logo=apple&style=flat-square" alt="iOS 15+">
+  <img src="https://img.shields.io/badge/macOS-10.15%2B-000?logo=apple&style=flat-square" alt="macOS 10.15+">
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white&style=flat-square" alt="Android 8.0+">
+  <img src="https://img.shields.io/badge/Windows-ffmpeg-0078D6?style=flat-square" alt="Windows through ffmpeg">
+  <img src="https://img.shields.io/badge/Linux-ffmpeg-FCC624?logo=linux&logoColor=black&style=flat-square" alt="Linux through ffmpeg">
+</p>
 
 Encode RGBA frames to H.264 or HEVC video with the platform's own
 hardware encoder, from Dart. No method channels, no plugin registration:
@@ -27,15 +45,33 @@ For Flutter widgets rendered straight to video, see
   of a file. The video's length wins: audio past the end is cut.
 - **Any size on Android:** sizes the encoder refuses are padded up to a
   multiple of 16, never scaled; `outputSize` reports the real size.
+- **A command-line tool** for slideshows, frame sequences and raw RGBA
+  from another program.
 
-## Platforms
+## Platform support
 
-| Platform | Backend | Notes |
-|---|---|---|
-| iOS 15+ | AVAssetWriter (VideoToolbox) | |
-| macOS | AVAssetWriter (VideoToolbox) | Also from `dart test` and `dart run`. |
-| Android 8.0+ (API 26) | NDK MediaCodec + MediaMuxer, frames drawn through EGL | MP4 only, no alpha. Set `minSdk = 26`. |
-| Windows, Linux | A system `ffmpeg` with `libx264`/`libx265` | No alpha. Releases older than 5.1 are refused; tested with 9.0.2, on macOS only so far. |
+|  | iOS | macOS | Android | Windows | Linux |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **Minimum** | 15.0 | 10.15 | 8.0 (API 26) | ffmpeg 5.1 | ffmpeg 5.1 |
+| **Backend** | AVAssetWriter | AVAssetWriter | MediaCodec + MediaMuxer ³ | system `ffmpeg` with `libx264`/`libx265` | system `ffmpeg` with `libx264`/`libx265` |
+| **H.264** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **HEVC** | ✅ | ✅ | ✅ ¹ | ✅ | ✅ |
+| **HEVC with alpha** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **MP4** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **MOV** | ✅ | ✅ | ❌ | ✅ | ✅ |
+| **AAC from PCM** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Audio from a file** | ✅ | ✅ | ✅ | ✅ ² | ✅ ² |
+| **Tested** | device + simulator | full test suite | emulator only | backend on macOS ⁴ | backend on macOS ⁴ |
+
+¹ When the device has an HEVC encoder.
+
+² Always re-encoded to AAC.
+
+³ Sizes the encoder refuses are padded up to a multiple of 16, never
+scaled; `outputSize` reports the real size. Set `minSdk = 26`.
+
+⁴ The ffmpeg backend is tested on macOS with ffmpeg 9.0.2; Windows and
+Linux themselves are not run yet. See [Tested](#tested).
 
 `EncoderBackend.ffmpeg` forces the ffmpeg backend anywhere. It runs the
 `ffmpeg` on the `PATH`, or the one named by the
@@ -229,7 +265,6 @@ What has actually been run, as of December 2026:
 On Windows and Linux the ffmpeg backend sends frames to ffmpeg's stdin as
 a Matroska stream of raw RGBA, each frame with its own time, so held
 frames cost nothing there either.
-
 
 `hook/build.dart` compiles `native/` with
 [`native_toolchain_c`](https://pub.dev/packages/native_toolchain_c) for

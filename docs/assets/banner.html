@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<!--
+  Source of the README banners. Render each variant with a headless
+  Chromium, for example:
+
+    chrome-headless-shell --hide-scrollbars --force-device-scale-factor=2 \
+      --default-background-color=00000000 --window-size=1280,440 \
+      --screenshot=banner-encoder.png "file://$PWD/banner.html#encoder"
+
+  Variants: #root, #encoder, #flutter.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 440px; background: transparent; overflow: hidden; }
+  body { font-family: -apple-system, "SF Pro Display", "Helvetica Neue", sans-serif; }
+
+  .card {
+    position: absolute; inset: 0; border-radius: 28px; overflow: hidden;
+    background:
+      radial-gradient(700px 420px at 88% 10%, rgba(255, 138, 61, .22), transparent 60%),
+      radial-gradient(600px 400px at 70% 110%, rgba(77, 124, 255, .20), transparent 60%),
+      #0c0d12;
+  }
+  /* Faint pixel grid. */
+  .card::before {
+    content: ""; position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+    background-size: 22px 22px;
+    mask-image: linear-gradient(90deg, transparent 0%, #000 55%, #000 100%);
+  }
+
+  .text { position: absolute; left: 64px; top: 0; bottom: 0; width: 640px;
+          display: flex; flex-direction: column; justify-content: center; }
+  .chips { display: flex; gap: 8px; margin-bottom: 26px; }
+  .chip { font: 600 13px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .04em;
+          color: #ffb98a; border: 1px solid rgba(255, 138, 61, .35);
+          background: rgba(255, 138, 61, .08); padding: 7px 10px; border-radius: 999px; }
+  .prefix { font: 600 24px/1 ui-monospace, "SF Mono", Menlo, monospace; color: #6f7484; margin-bottom: 8px; }
+  .title { font: 700 50px/1.05 ui-monospace, "SF Mono", Menlo, monospace; color: #fff; letter-spacing: -.02em; }
+  .title .plus { color: #ff8a3d; }
+  .motto { margin-top: 24px; font-weight: 700; font-size: 34px; line-height: 1.1; color: #fff; letter-spacing: -.01em; }
+  .sub { margin-top: 12px; font-size: 18px; line-height: 1.45; color: #9aa0b0; max-width: 560px; }
+
+  /* Right: frames flowing into a timeline. */
+  .art { position: absolute; right: 56px; top: 0; bottom: 0; width: 500px; }
+  .stack { position: absolute; left: 30px; top: 62px; height: 220px; width: 460px; perspective: 900px; }
+  .frame {
+    position: absolute; top: 0; width: 150px; height: 200px; border-radius: 14px;
+    transform: rotateY(-28deg) rotateX(6deg); transform-origin: left center;
+    box-shadow: 0 18px 40px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.12);
+    overflow: hidden;
+  }
+  .frame::after { /* pixel texture */
+    content: ""; position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,0,0,.10) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,0,0,.10) 1px, transparent 1px);
+    background-size: 10px 10px;
+  }
+  .stamp { position: absolute; right: 10px; bottom: 10px; z-index: 2;
+           font: 600 12px/1 ui-monospace, "SF Mono", Menlo, monospace; color: rgba(255,255,255,.92);
+           background: rgba(0,0,0,.35); padding: 5px 7px; border-radius: 6px; }
+
+  /* A tiny widget inside a frame (flutter variant). */
+  .widget { position: absolute; inset: 16px 14px 40px; border-radius: 12px; background: rgba(255,255,255,.94);
+            padding: 12px; display: flex; flex-direction: column; gap: 8px; z-index: 1; }
+  .widget .row { display: flex; align-items: center; gap: 8px; }
+  .widget .dot { width: 24px; height: 24px; border-radius: 50%; }
+  .widget .line { height: 7px; border-radius: 4px; background: #d9dce4; }
+  .widget .ring { margin: 4px auto 0; width: 52px; height: 52px; border-radius: 50%; }
+
+  .timeline { position: absolute; left: 30px; right: 10px; bottom: 74px; }
+  .track { display: flex; height: 26px; border-radius: 8px; overflow: hidden;
+           box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+  .seg { height: 100%; position: relative; }
+  .seg + .seg { border-left: 2px solid #0c0d12; }
+  .seg.held { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.16) 0 6px, transparent 6px 12px); }
+  .ticks { display: flex; justify-content: space-between; margin-top: 8px;
+           font: 500 12px/1 ui-monospace, "SF Mono", Menlo, monospace; color: #6f7484; }
+  .out { position: absolute; right: 0; top: -40px; display: flex; gap: 6px; }
+  .out span { font: 700 12px/1 ui-monospace, "SF Mono", Menlo, monospace; color: #0c0d12;
+              background: #fff; padding: 6px 8px; border-radius: 6px; }
+  .out span.dim { background: rgba(255,255,255,.14); color: #e8eaf0; }
+  .playhead { position: absolute; top: -6px; width: 2px; height: 38px; background: #ff8a3d; border-radius: 2px; }
+  .playhead::before { content: ""; position: absolute; left: -5px; top: -8px; border: 6px solid transparent;
+                      border-top-color: #ff8a3d; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="text">
+    <div class="chips" id="chips"></div>
+    <div class="prefix" id="prefix"></div>
+    <div class="title" id="title"></div>
+    <div class="motto" id="motto"></div>
+    <div class="sub" id="sub"></div>
+  </div>
+  <div class="art">
+    <div class="stack" id="stack"></div>
+    <div class="timeline">
+      <div class="out" id="out"></div>
+      <div class="track" id="track"></div>
+      <div class="playhead" id="playhead"></div>
+      <div class="ticks"><span>0s</span><span>1s</span><span>2s</span><span>3s</span><span>4s</span><span>5s</span></div>
+    </div>
+  </div>
+</div>
+<script>
+  const variants = {
+    root: {
+      chips: ['DART', 'FLUTTER', 'FFI'],
+      prefix: 'flutter_',
+      motto: 'Pixels to video, the native way.',
+      sub: 'Hardware H.264 and HEVC encoding for Dart, and Flutter widgets rendered straight to video.',
+      frames: ['rgb', 'rgb', 'widget', 'widget'],
+      out: ['MP4', 'MOV', 'AAC'],
+    },
+    encoder: {
+      chips: ['PURE DART', 'FFI', 'BUILD HOOKS'],
+      prefix: '',
+      motto: 'Frames in. Video out.',
+      sub: 'H.264 and HEVC on the platform’s own hardware encoder, with audio. No plugin channels.',
+      frames: ['rgb', 'rgb', 'rgb', 'rgb'],
+      out: ['H.264', 'HEVC', 'AAC'],
+    },
+    flutter: {
+      chips: ['FLUTTER', 'OFF SCREEN', 'FASTER THAN REAL TIME'],
+      prefix: 'flutter_',
+      motto: 'Your widgets, as video.',
+      sub: 'Rendered off screen, frame by frame, and encoded in hardware. No screen recording.',
+      frames: ['widget', 'widget', 'widget', 'widget'],
+      out: ['MP4', '1080×1920'],
+    },
+  };
+  const v = variants[location.hash.slice(1)] ?? variants.encoder;
+
+  const colours = ['#ff5a5f', '#ffb020', '#3ddc84', '#4d7cff'];
+  const times = ['0.0s', '1.2s', '2.0s', '3.4s'];
+  // Segment lengths in seconds: the third frame is held.
+  const lengths = [1.2, 0.8, 1.4, 1.6];
+
+  document.getElementById('chips').innerHTML = v.chips.map((c) => `<span class="chip">${c}</span>`).join('');
+  document.getElementById('prefix').textContent = v.prefix;
+  document.getElementById('title').innerHTML = 'video_encoder_<span class="plus">plus</span>';
+  if (v.prefix) document.getElementById('title').style.fontSize = '50px';
+  document.getElementById('motto').textContent = v.motto;
+  document.getElementById('sub').textContent = v.sub;
+  document.getElementById('out').innerHTML = v.out.map((o, i) => `<span class="${i ? 'dim' : ''}">${o}</span>`).join('');
+
+  const stack = document.getElementById('stack');
+  v.frames.forEach((kind, i) => {
+    const f = document.createElement('div');
+    f.className = 'frame';
+    f.style.left = `${i * 92}px`;
+    f.style.zIndex = 10 - i;
+    const c = colours[i];
+    if (kind === 'rgb') {
+      f.style.background = `linear-gradient(160deg, ${c}, color-mix(in srgb, ${c} 55%, #000))`;
+    } else {
+      f.style.background = `linear-gradient(160deg, color-mix(in srgb, ${c} 70%, #fff), ${c})`;
+      const p = (i + 1) / 4; // animation progress shown by the widget
+      f.innerHTML = `
+        <div class="widget" style="transform: translateY(${(1 - p) * 10}px); opacity: ${0.55 + p * 0.45}">
+          <div class="row"><div class="dot" style="background:${c}"></div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:5px">
+              <div class="line" style="width:80%"></div><div class="line" style="width:50%"></div></div></div>
+          <div class="line" style="width:${40 + p * 60}%; background:${c}"></div>
+          <div class="ring" style="background: conic-gradient(${c} ${p * 360}deg, #e6e8ee 0); -webkit-mask: radial-gradient(circle, transparent 15px, #000 16px)"></div>
+        </div>`;
+    }
+    f.insertAdjacentHTML('beforeend', `<span class="stamp">t=${times[i]}</span>`);
+    stack.appendChild(f);
+  });
+
+  const total = lengths.reduce((a, b) => a + b, 0);
+  document.getElementById('track').innerHTML = lengths
+    .map((l, i) => `<div class="seg ${i === 2 ? 'held' : ''}" style="flex:${l / total};background-color:${colours[i]}"></div>`)
+    .join('');
+  document.getElementById('playhead').style.left = `${(3.0 / total) * 100}%`;
+</script>
+</body>
+</html>

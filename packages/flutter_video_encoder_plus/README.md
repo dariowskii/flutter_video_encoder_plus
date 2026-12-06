@@ -1,4 +1,20 @@
-# flutter_video_encoder_plus
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dariowskii/flutter_video_encoder_plus/main/docs/assets/banner-flutter.png" alt="flutter_video_encoder_plus. Your widgets, as video." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://pub.dev/packages/flutter_video_encoder_plus"><img src="https://img.shields.io/pub/v/flutter_video_encoder_plus?include_prereleases&logo=dart&label=pub&style=flat-square" alt="pub"></a>
+  <a href="https://github.com/dariowskii/flutter_video_encoder_plus/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Flutter-%E2%89%A53.38-02569B?logo=flutter&style=flat-square" alt="Flutter 3.38 or later">
+  <img src="https://img.shields.io/badge/Dart-%E2%89%A53.13-0175C2?logo=dart&style=flat-square" alt="Dart 3.13 or later">
+  <img src="https://img.shields.io/badge/no%20plugin%20channels-FFI-ff8a3d?style=flat-square" alt="No plugin channels, FFI">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/iOS-15%2B-000?logo=apple&style=flat-square" alt="iOS 15+">
+  <img src="https://img.shields.io/badge/macOS-10.15%2B-000?logo=apple&style=flat-square" alt="macOS 10.15+">
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white&style=flat-square" alt="Android 8.0+">
+</p>
 
 Turn Flutter widgets into video files. Widgets are rendered off screen,
 frame by frame, faster than real time, and encoded with the platform's
@@ -11,11 +27,25 @@ Nothing is shown on screen and no screen recording is involved.
 Typical uses: share cards, animated stories, recaps and stickers made
 from the widgets your app already has.
 
-## Platforms
+## Platform support
 
-iOS 15+, macOS and Android 8.0+ (API 26: set `minSdk = 26`). See
-[`video_encoder_plus`](https://github.com/dariowskii/flutter_video_encoder_plus/tree/main/packages/video_encoder_plus#platforms)
-for codecs, audio and known limits. This package re-exports it.
+|  | iOS | macOS | Android | Windows, Linux |
+|---|:---:|:---:|:---:|:---:|
+| **Minimum** | 15.0 | 10.15 | 8.0 (API 26) ¹ | ffmpeg 5.1 |
+| **`WidgetVideo`** | ✅ | ✅ | ✅ | not run yet ² |
+| **H.264, HEVC** | ✅ | ✅ | ✅ | ✅ |
+| **Transparent video** (HEVC alpha, MOV) | ✅ | ✅ | ❌ | ❌ |
+| **Audio** | ✅ | ✅ | ✅ | ✅ |
+| **Tested** | simulator | `flutter test` | emulator | — |
+
+¹ Set `minSdk = 26` in your app.
+
+² Windows and Linux would use the encoder's ffmpeg backend, which is
+tested on macOS only.
+
+Codecs, audio and known limits are in
+[`video_encoder_plus`](https://github.com/dariowskii/flutter_video_encoder_plus/tree/main/packages/video_encoder_plus#platform-support).
+This package re-exports it.
 
 ## Usage
 
