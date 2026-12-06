@@ -4,7 +4,7 @@ import 'package:logging/logging.dart';
 import 'package:native_toolchain_c/native_toolchain_c.dart';
 
 /// Builds the native library for the target: Objective-C on Apple
-/// platforms, C elsewhere. The Dart side binds it through `@Native`
+/// platforms, C on Android. The Dart side binds it through `@Native`
 /// in `lib/src/native/bindings.dart`.
 void main(List<String> args) async {
   await build(args, (input, output) async {
@@ -12,17 +12,15 @@ void main(List<String> args) async {
     final os = input.config.code.targetOS;
     final apple = os == OS.iOS || os == OS.macOS;
     final android = os == OS.android;
+    // Elsewhere (Windows, Linux) encoding goes through a system ffmpeg:
+    // nothing to build, so no C toolchain is needed.
+    if (!apple && !android) return;
     await CBuilder.library(
       name: 'video_encoder_plus',
       assetName: 'src/native/bindings.dart',
       sources: [
         'native/src/vep_common.c',
-        if (apple)
-          'native/src/vep_apple.m'
-        else if (android)
-          'native/src/vep_android.c'
-        else
-          'native/src/vep_generic.c',
+        if (apple) 'native/src/vep_apple.m' else 'native/src/vep_android.c',
       ],
       includes: ['native/include'],
       language: apple ? Language.objectiveC : Language.c,

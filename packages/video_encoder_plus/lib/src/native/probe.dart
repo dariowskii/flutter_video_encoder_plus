@@ -11,7 +11,8 @@ abstract final class NativeProbe() {
   /// C ABI version the library was built with.
   static int get abiVersion => vep_abi_version();
 
-  /// Native backend compiled in: `apple`, `android` or `generic`.
+  /// Native backend compiled in: `apple` or `android`. Other
+  /// platforms have no native library (they encode with ffmpeg).
   static String get backend => vep_backend().toDartString();
 
   /// Whether a H.264 encoder session of [width] × [height] can be

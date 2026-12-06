@@ -104,152 +104,169 @@ void main() {
   tearDown(() => folder.deleteSync(recursive: true));
   String out(String name) => '${folder.path}/$name';
 
-  group('audio', skip: _tools ? false : 'ffmpeg not installed', () {
-    test('PCM becomes an AAC track as long as the video', () async {
-      final path = out('pcm.mp4');
-      final encoder = await VideoEncoder.open(
-        path: path,
-        config: const EncoderConfig(
-          width: _width,
-          height: _height,
-          audio: AudioConfig(),
-        ),
-      );
-      // Audio in chunks, interleaved with the video.
-      final sine = _sine(2);
-      await encoder.addAudio(sine.sublist(0, sine.length ~/ 2));
-      await _video(encoder);
-      await encoder.addAudio(sine.sublist(sine.length ~/ 2));
-      await encoder.finish(end: const Duration(seconds: 2));
-      final streams = _streams(path);
-      expect(streams['audio']?['codec_name'], 'aac');
-      expect(streams['audio']?['channels'], 2);
-      expect(_seconds(streams['audio']!), closeTo(2, .05));
-      expect(_seconds(streams['format']!), closeTo(2, .05));
-      expect(_decodeErrors(path), isEmpty);
-      // The sine is there: about -11 dB, far from silence.
-      expect(_meanVolume(path), greaterThan(-20));
-    });
+  // Every case on each backend; ffmpeg's is forced here, on macOS.
+  for (final backend in [EncoderBackend.native, EncoderBackend.ffmpeg]) {
+    group(
+      'audio ${backend.name}',
+      skip: _tools ? false : 'ffmpeg not installed',
+      () {
+        test('PCM becomes an AAC track as long as the video', () async {
+          final path = out('pcm.mp4');
+          final encoder = await VideoEncoder.open(
+            backend: backend,
+            path: path,
+            config: const EncoderConfig(
+              width: _width,
+              height: _height,
+              audio: AudioConfig(),
+            ),
+          );
+          // Audio in chunks, interleaved with the video.
+          final sine = _sine(2);
+          await encoder.addAudio(sine.sublist(0, sine.length ~/ 2));
+          await _video(encoder);
+          await encoder.addAudio(sine.sublist(sine.length ~/ 2));
+          await encoder.finish(end: const Duration(seconds: 2));
+          final streams = _streams(path);
+          expect(streams['audio']?['codec_name'], 'aac');
+          expect(streams['audio']?['channels'], 2);
+          expect(_seconds(streams['audio']!), closeTo(2, .05));
+          expect(_seconds(streams['format']!), closeTo(2, .05));
+          expect(_decodeErrors(path), isEmpty);
+          // The sine is there: about -11 dB, far from silence.
+          expect(_meanVolume(path), greaterThan(-20));
+        });
 
-    test('audio past the end of the video is dropped', () async {
-      final path = out('long.mp4');
-      final encoder = await VideoEncoder.open(
-        path: path,
-        config: const EncoderConfig(
-          width: _width,
-          height: _height,
-          audio: AudioConfig(),
-        ),
-      );
-      await encoder.addAudio(_sine(5));
-      await _video(encoder);
-      await encoder.finish(end: const Duration(seconds: 2));
-      final streams = _streams(path);
-      expect(_seconds(streams['audio']!), lessThan(2.1));
-      expect(_seconds(streams['format']!), closeTo(2, .05));
-    });
+        test('audio past the end of the video is dropped', () async {
+          final path = out('long.mp4');
+          final encoder = await VideoEncoder.open(
+            backend: backend,
+            path: path,
+            config: const EncoderConfig(
+              width: _width,
+              height: _height,
+              audio: AudioConfig(),
+            ),
+          );
+          await encoder.addAudio(_sine(5));
+          await _video(encoder);
+          await encoder.finish(end: const Duration(seconds: 2));
+          final streams = _streams(path);
+          expect(_seconds(streams['audio']!), lessThan(2.1));
+          expect(_seconds(streams['format']!), closeTo(2, .05));
+        });
 
-    test('shorter audio leaves the video its length', () async {
-      final path = out('short.mp4');
-      final encoder = await VideoEncoder.open(
-        path: path,
-        config: const EncoderConfig(
-          width: _width,
-          height: _height,
-          audio: AudioConfig(channels: 1),
-        ),
-      );
-      final mono = Int16List(_rate ~/ 2); // 0.5 s of silence
-      await encoder.addAudio(mono);
-      await _video(encoder);
-      await encoder.finish(end: const Duration(seconds: 2));
-      final streams = _streams(path);
-      expect(streams['audio']?['channels'], 1);
-      expect(_seconds(streams['audio']!), closeTo(.5, .05));
-      expect(_seconds(streams['video']!), closeTo(2, .05));
-      expect(_meanVolume(path), lessThan(-80));
-    });
+        test('shorter audio leaves the video its length', () async {
+          final path = out('short.mp4');
+          final encoder = await VideoEncoder.open(
+            backend: backend,
+            path: path,
+            config: const EncoderConfig(
+              width: _width,
+              height: _height,
+              audio: AudioConfig(channels: 1),
+            ),
+          );
+          final mono = Int16List(_rate ~/ 2); // 0.5 s of silence
+          await encoder.addAudio(mono);
+          await _video(encoder);
+          await encoder.finish(end: const Duration(seconds: 2));
+          final streams = _streams(path);
+          expect(streams['audio']?['channels'], 1);
+          expect(_seconds(streams['audio']!), closeTo(.5, .05));
+          expect(_seconds(streams['video']!), closeTo(2, .05));
+          expect(_meanVolume(path), lessThan(-80));
+        });
 
-    test('an audio track never fed is silence as long as the video', () async {
-      final path = out('silent.mp4');
-      final encoder = await VideoEncoder.open(
-        path: path,
-        config: const EncoderConfig(
-          width: _width,
-          height: _height,
-          audio: AudioConfig(),
-        ),
-      );
-      await _video(encoder);
-      await encoder.finish(end: const Duration(seconds: 2));
-      final streams = _streams(path);
-      expect(streams['audio']?['codec_name'], 'aac');
-      expect(_seconds(streams['audio']!), closeTo(2, .05));
-      expect(_decodeErrors(path), isEmpty);
-      expect(_meanVolume(path), lessThan(-80));
-    });
-
-    for (final (name, codec) in [('m4a', 'aac'), ('wav', 'pcm_s16le')]) {
-      test('the track of a .$name file ($codec) is added as AAC', () async {
-        final source = out('source.$name');
-        final made = Process.runSync(_ffmpeg, [
-          '-v',
-          'error',
-          '-f',
-          'lavfi',
-          '-i',
-          'sine=frequency=440:duration=3',
-          '-ac',
-          '2',
-          '-c:a',
-          codec,
-          source,
-        ]);
-        expect(made.exitCode, 0, reason: '${made.stderr}');
-        final path = out('file_$name.mp4');
-        final encoder = await VideoEncoder.open(
-          path: path,
-          config: const EncoderConfig(width: _width, height: _height),
-          audioFile: source,
+        test(
+          'an audio track never fed is silence as long as the video',
+          () async {
+            final path = out('silent.mp4');
+            final encoder = await VideoEncoder.open(
+              backend: backend,
+              path: path,
+              config: const EncoderConfig(
+                width: _width,
+                height: _height,
+                audio: AudioConfig(),
+              ),
+            );
+            await _video(encoder);
+            await encoder.finish(end: const Duration(seconds: 2));
+            final streams = _streams(path);
+            expect(streams['audio']?['codec_name'], 'aac');
+            expect(_seconds(streams['audio']!), closeTo(2, .05));
+            expect(_decodeErrors(path), isEmpty);
+            expect(_meanVolume(path), lessThan(-80));
+          },
         );
-        await _video(encoder);
-        await encoder.finish(end: const Duration(seconds: 2));
-        final streams = _streams(path);
-        expect(streams['audio']?['codec_name'], 'aac');
-        expect(_seconds(streams['audio']!), closeTo(2, .1));
-        expect(_seconds(streams['format']!), closeTo(2, .1));
-        expect(_decodeErrors(path), isEmpty);
-        expect(_meanVolume(path), greaterThan(-30));
-      });
-    }
 
-    test('a missing audio file is an io error', () async {
-      await expectLater(
-        VideoEncoder.open(
-          path: out('missing.mp4'),
-          config: const EncoderConfig(width: _width, height: _height),
-          audioFile: out('nope.m4a'),
-        ),
-        throwsA(
-          isA<VideoEncoderException>().having(
-            (e) => e.error,
-            'error',
-            VideoEncoderError.io,
-          ),
-        ),
-      );
-    });
+        for (final (name, codec) in [('m4a', 'aac'), ('wav', 'pcm_s16le')]) {
+          test('the track of a .$name file ($codec) is added as AAC', () async {
+            final source = out('source.$name');
+            final made = Process.runSync(_ffmpeg, [
+              '-v',
+              'error',
+              '-f',
+              'lavfi',
+              '-i',
+              'sine=frequency=440:duration=3',
+              '-ac',
+              '2',
+              '-c:a',
+              codec,
+              source,
+            ]);
+            expect(made.exitCode, 0, reason: '${made.stderr}');
+            final path = out('file_$name.mp4');
+            final encoder = await VideoEncoder.open(
+              backend: backend,
+              path: path,
+              config: const EncoderConfig(width: _width, height: _height),
+              audioFile: source,
+            );
+            await _video(encoder);
+            await encoder.finish(end: const Duration(seconds: 2));
+            final streams = _streams(path);
+            expect(streams['audio']?['codec_name'], 'aac');
+            expect(_seconds(streams['audio']!), closeTo(2, .1));
+            expect(_seconds(streams['format']!), closeTo(2, .1));
+            expect(_decodeErrors(path), isEmpty);
+            expect(_meanVolume(path), greaterThan(-30));
+          });
+        }
 
-    test('addAudio without an audio track is refused', () async {
-      final encoder = await VideoEncoder.open(
-        path: out('no_audio.mp4'),
-        config: const EncoderConfig(width: _width, height: _height),
-      );
-      addTearDown(encoder.cancel);
-      await expectLater(
-        encoder.addAudio(Int16List(4)),
-        throwsA(isA<VideoEncoderException>()),
-      );
-    });
-  });
+        test('a missing audio file is an io error', () async {
+          await expectLater(
+            VideoEncoder.open(
+              backend: backend,
+              path: out('missing.mp4'),
+              config: const EncoderConfig(width: _width, height: _height),
+              audioFile: out('nope.m4a'),
+            ),
+            throwsA(
+              isA<VideoEncoderException>().having(
+                (e) => e.error,
+                'error',
+                VideoEncoderError.io,
+              ),
+            ),
+          );
+        });
+
+        test('addAudio without an audio track is refused', () async {
+          final encoder = await VideoEncoder.open(
+            backend: backend,
+            path: out('no_audio.mp4'),
+            config: const EncoderConfig(width: _width, height: _height),
+          );
+          addTearDown(encoder.cancel);
+          await expectLater(
+            encoder.addAudio(Int16List(4)),
+            throwsA(isA<VideoEncoderException>()),
+          );
+        });
+      },
+    );
+  }
 }

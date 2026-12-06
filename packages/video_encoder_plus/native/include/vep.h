@@ -27,7 +27,7 @@ VEP_EXPORT int32_t vep_abi_version(void);
 // copy of the struct fails at load instead of corrupting settings.
 VEP_EXPORT int32_t vep_config_size(void);
 
-// Name of the native backend compiled in: "apple", "android", "generic".
+// Name of the native backend compiled in: "apple" or "android".
 VEP_EXPORT const char* vep_backend(void);
 
 // 1 if a H.264 encoder session of width x height can be created now,

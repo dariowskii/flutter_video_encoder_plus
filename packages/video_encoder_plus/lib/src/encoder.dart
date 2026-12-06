@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:video_encoder_plus/src/config.dart';
+import 'package:video_encoder_plus/src/ffmpeg/ffmpeg_encoder.dart';
 import 'package:video_encoder_plus/src/native/bindings.dart';
 import 'package:video_encoder_plus/src/native/native_encoder.dart';
 
@@ -100,16 +102,27 @@ abstract interface class VideoEncoder() {
         'give either audioFile or config.audio, not both',
       );
     }
-    return switch (backend) {
-      .auto || .native => NativeVideoEncoder.open(
+    final native = Platform.isIOS || Platform.isMacOS || Platform.isAndroid;
+    return await switch (backend) {
+      .native when !native => throw const VideoEncoderException(
+        .unsupported,
+        'no native encoder on this platform; use the ffmpeg backend',
+      ),
+      .ffmpeg => FfmpegVideoEncoder.open(
+        path: path,
+        config: config,
+        audioFile: audioFile,
+      ),
+      .auto when !native => FfmpegVideoEncoder.open(
+        path: path,
+        config: config,
+        audioFile: audioFile,
+      ),
+      _ => NativeVideoEncoder.open(
         path: path,
         config: config,
         audioFile: audioFile,
         slots: slots,
-      ),
-      .ffmpeg => throw const VideoEncoderException(
-        .unsupported,
-        'the ffmpeg backend is not available yet',
       ),
     };
   }

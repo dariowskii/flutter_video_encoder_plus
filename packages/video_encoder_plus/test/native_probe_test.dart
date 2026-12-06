@@ -1,4 +1,6 @@
-import 'dart:io';
+@TestOn('mac-os')
+library;
+
 import 'dart:typed_data';
 
 import 'package:test/test.dart';
@@ -7,13 +9,12 @@ import 'package:video_encoder_plus/video_encoder_plus.dart';
 void main() {
   test('loads the native library built by the hook', () {
     expect(NativeProbe.abiVersion, 3);
-    expect(NativeProbe.backend, Platform.isMacOS ? 'apple' : 'generic');
+    expect(NativeProbe.backend, 'apple');
   });
 
   test(
     'creates a H.264 session on macOS',
     () => expect(NativeProbe.h264Available(1080, 1920), isTrue),
-    skip: Platform.isMacOS ? false : 'no native encoder on this host',
   );
 
   test('copies a frame converting RGBA to BGRA', () {
