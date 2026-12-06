@@ -409,10 +409,30 @@ void main() {
             isA<VideoEncoderException>().having(
               (e) => e.code,
               'code',
-              VideoEncoderErrorCode.unsupported,
+              VideoEncoderErrorCode.argument,
             ),
           ),
         );
+      });
+
+      test('slots outside 1 to 64', () async {
+        for (final slots in [0, 65]) {
+          await expectLater(
+            VideoEncoder.open(
+              backend: backend,
+              path: out('slots.mp4'),
+              config: config,
+              slots: slots,
+            ),
+            throwsA(
+              isA<VideoEncoderException>().having(
+                (e) => e.code,
+                'code',
+                VideoEncoderErrorCode.argument,
+              ),
+            ),
+          );
+        }
       });
 
       test('alpha without HEVC in MOV', () async {

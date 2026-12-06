@@ -211,6 +211,23 @@ void main() {
       expect(File(out('cut.mp4')).existsSync(), isFalse);
     });
 
+    test('--duration at or before the last raw frame', () async {
+      final (code, log) = await run([
+        '--raw',
+        '--size',
+        '4x4',
+        '--fps',
+        '2',
+        '--duration',
+        '0.5',
+        '-o',
+        out('short.mp4'),
+      ], input: Stream.value(Uint8List(4 * 4 * 4 * 2)));
+      expect(code, exitUsage, reason: log);
+      expect(log, contains('--duration must be after the last frame'));
+      expect(File(out('short.mp4')).existsSync(), isFalse);
+    });
+
     test('--help', () async {
       final (code, log) = await run(['--help']);
       expect(code, 0);

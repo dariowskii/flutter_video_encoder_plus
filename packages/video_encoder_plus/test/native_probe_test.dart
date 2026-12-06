@@ -5,10 +5,12 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:video_encoder_plus/benchmark.dart';
+import 'package:video_encoder_plus/video_encoder_plus.dart';
 
 void main() {
   test('loads the native library built by the hook', () {
-    expect(NativeProbe.abiVersion, 3);
+    expect(NativeProbe.available, isTrue);
+    expect(NativeProbe.abiVersion, 4);
     expect(NativeProbe.backend, 'apple');
   });
 
@@ -16,6 +18,12 @@ void main() {
     'creates a H.264 session on macOS',
     () => expect(NativeProbe.h264Available(1080, 1920), isTrue),
   );
+
+  test('refuses sizes outside the limits', () {
+    expect(NativeProbe.h264Available(0, 1920), isFalse);
+    expect(NativeProbe.h264Available(1080, -2), isFalse);
+    expect(NativeProbe.h264Available(maxVideoDimension + 2, 16), isFalse);
+  });
 
   test('copies a frame converting RGBA to BGRA', () {
     final buffer = NativeFrameBuffer(2, 1);
