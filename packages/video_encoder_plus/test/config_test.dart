@@ -27,14 +27,17 @@ void main() {
 
     test('rejects values beyond the limits', () {
       expect(
-        const EncoderConfig(width: maxVideoDimension + 2, height: 2).problems,
+        const EncoderConfig(
+          width: EncoderConfig.maxDimension + 2,
+          height: 2,
+        ).problems,
         [contains('at most')],
       );
       expect(
         const EncoderConfig(
           width: 2,
           height: 2,
-          bitrate: maxBitrate + 1,
+          bitrate: EncoderConfig.maxBitrate + 1,
         ).problems,
         [contains('bitrate')],
       );
@@ -68,7 +71,7 @@ void main() {
         audio: AudioConfig(sampleRate: 45000, channels: 3, bitrate: 0),
       );
       expect(config.problems, hasLength(3));
-      expect(aacSampleRates, contains(48000));
+      expect(AudioConfig.sampleRates, contains(48000));
     });
 
     test('compares by value', () {

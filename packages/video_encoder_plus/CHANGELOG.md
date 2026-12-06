@@ -12,6 +12,9 @@ First release.
 * AAC audio from 16-bit PCM or from a file; HEVC with alpha on Apple
   platforms; padding to sizes the Android encoder accepts.
 * Errors carry a `VideoEncoderErrorCode` and the platform's reason.
+* Limits as constants: `EncoderConfig.maxDimension`,
+  `EncoderConfig.maxBitrate`, `AudioConfig.sampleRates`,
+  `AudioConfig.maxBitrate`.
 * A command-line tool: slideshows from a manifest, frame sequences, raw
   RGBA from stdin.
 * `package:video_encoder_plus/benchmark.dart`: `NativeProbe` and

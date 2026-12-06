@@ -141,8 +141,9 @@ const config = EncoderConfig(
 
 `config.problems` lists what is wrong with a configuration; `open` throws
 `VideoEncoderException` with `argument` for the first one. Sizes go up
-to `maxVideoDimension` (16384) and bitrates up to `maxBitrate`; audio
-sample rates must be one of `aacSampleRates`.
+to `EncoderConfig.maxDimension` (16384) and bitrates up to
+`EncoderConfig.maxBitrate`; audio sample rates must be one of
+`AudioConfig.sampleRates`.
 
 ### Audio
 

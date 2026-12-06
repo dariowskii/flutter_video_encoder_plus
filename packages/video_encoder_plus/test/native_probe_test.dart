@@ -22,7 +22,10 @@ void main() {
   test('refuses sizes outside the limits', () {
     expect(NativeProbe.h264Available(0, 1920), isFalse);
     expect(NativeProbe.h264Available(1080, -2), isFalse);
-    expect(NativeProbe.h264Available(maxVideoDimension + 2, 16), isFalse);
+    expect(
+      NativeProbe.h264Available(EncoderConfig.maxDimension + 2, 16),
+      isFalse,
+    );
   });
 
   test('copies a frame converting RGBA to BGRA', () {

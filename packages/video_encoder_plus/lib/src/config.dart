@@ -39,33 +39,10 @@ enum VideoContainer() {
   mov,
 }
 
-/// Largest width or height accepted, in pixels.
-const maxVideoDimension = 16384;
-
-/// Largest bitrate accepted, video or audio, in bits per second.
-const maxBitrate = 0x7FFFFFFF;
-
-/// Sample rates an AAC track can have, in Hz.
-const aacSampleRates = [
-  7350,
-  8000,
-  11025,
-  12000,
-  16000,
-  22050,
-  24000,
-  32000,
-  44100,
-  48000,
-  64000,
-  88200,
-  96000,
-];
-
 /// Settings of an AAC audio track made from PCM samples.
 @immutable
 class const AudioConfig({
-  /// Samples per second of each channel: one of [aacSampleRates].
+  /// Samples per second of each channel: one of [sampleRates].
   final int sampleRate = 44100,
 
   /// 1 (mono) or 2 (stereo, interleaved left then right).
@@ -77,10 +54,30 @@ class const AudioConfig({
   /// Creates an [AudioConfig].
   this;
 
+  /// Sample rates an AAC track can have, in Hz.
+  static const sampleRates = [
+    7350,
+    8000,
+    11025,
+    12000,
+    16000,
+    22050,
+    24000,
+    32000,
+    44100,
+    48000,
+    64000,
+    88200,
+    96000,
+  ];
+
+  /// Largest audio bitrate accepted, in bits per second.
+  static const maxBitrate = 0x7FFFFFFF;
+
   /// What is wrong with these settings; empty when they are usable.
   List<String> get problems => [
-    if (!aacSampleRates.contains(sampleRate))
-      'audio sampleRate $sampleRate is not an AAC rate ($aacSampleRates)',
+    if (!sampleRates.contains(sampleRate))
+      'audio sampleRate $sampleRate is not an AAC rate ($sampleRates)',
     if (channels != 1 && channels != 2) 'audio channels must be 1 or 2',
     if (bitrate <= 0 || bitrate > maxBitrate)
       'audio bitrate must be between 1 and $maxBitrate',
@@ -106,11 +103,11 @@ class const AudioConfig({
 @immutable
 class const EncoderConfig({
   /// Width of the encoded picture, in pixels. Must be even, at most
-  /// [maxVideoDimension].
+  /// [maxDimension].
   required final int width,
 
   /// Height of the encoded picture, in pixels. Must be even, at most
-  /// [maxVideoDimension].
+  /// [maxDimension].
   required final int height,
 
   /// Compression format.
@@ -150,6 +147,12 @@ class const EncoderConfig({
   /// Creates an [EncoderConfig].
   this;
 
+  /// Largest width or height accepted, in pixels.
+  static const maxDimension = 16384;
+
+  /// Largest video bitrate accepted, in bits per second.
+  static const maxBitrate = 0x7FFFFFFF;
+
   /// A copy with the given fields replaced. [clearAudio] removes [audio]
   /// (a null [audio] keeps it).
   EncoderConfig copyWith({
@@ -182,8 +185,8 @@ class const EncoderConfig({
   /// What is wrong with these settings; empty when they are usable.
   List<String> get problems => [
     if (width <= 0 || height <= 0) 'width and height must be positive',
-    if (width > maxVideoDimension || height > maxVideoDimension)
-      'width and height must be at most $maxVideoDimension',
+    if (width > maxDimension || height > maxDimension)
+      'width and height must be at most $maxDimension',
     if (width.isOdd || height.isOdd)
       'width and height must be even (got ${width}x$height)',
     if (bitrate <= 0 || bitrate > maxBitrate)

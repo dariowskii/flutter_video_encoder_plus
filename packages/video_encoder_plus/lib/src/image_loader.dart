@@ -18,7 +18,7 @@ abstract final class ImageLoader() {
   /// Decodes [path] with its EXIF orientation applied. With [width] and
   /// [height] the picture is scaled to cover that size and centred (the
   /// overflow is cropped); with 0 it keeps its own size, scaled down to
-  /// fit [maxVideoDimension]. Larger sizes are refused.
+  /// fit [EncoderConfig.maxDimension]. Larger sizes are refused.
   ///
   /// Uses ImageIO on Apple platforms, unless [backend] is
   /// [EncoderBackend.ffmpeg]; a system ffmpeg elsewhere.
@@ -30,11 +30,11 @@ abstract final class ImageLoader() {
   }) async {
     if (width < 0 ||
         height < 0 ||
-        width > maxVideoDimension ||
-        height > maxVideoDimension) {
+        width > EncoderConfig.maxDimension ||
+        height > EncoderConfig.maxDimension) {
       throw VideoEncoderException(
         .argument,
-        'picture size must be 0 to $maxVideoDimension (got ${width}x$height)',
+        'picture size must be 0 to $_max (got ${width}x$height)',
       );
     }
     final apple = Platform.isMacOS || Platform.isIOS;
@@ -132,9 +132,11 @@ abstract final class ImageLoader() {
     return (width: header.width, height: header.height, rgba: rgba);
   }
 
+  static const int _max = EncoderConfig.maxDimension;
+
   // Own size, scaled down to fit the largest accepted dimension.
   static const _fit =
-      "scale=w='min(iw,$maxVideoDimension)':h='min(ih,$maxVideoDimension)'"
+      "scale=w='min(iw,$_max)':h='min(ih,$_max)'"
       ':force_original_aspect_ratio=decrease';
 
   static String _cover(int width, int height) =>
