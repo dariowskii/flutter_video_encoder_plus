@@ -67,9 +67,8 @@ class OffscreenRenderer({
     BuildContext context, {
     required double pixelRatio,
   }) {
-    final media = MediaQuery.of(
-      context,
-    ).copyWith(devicePixelRatio: pixelRatio, textScaler: .noScaling);
+    final media = MediaQuery.of(context)
+        .copyWith(devicePixelRatio: pixelRatio, textScaler: .noScaling);
     final direction = Directionality.of(context);
     final themes = InheritedTheme.capture(from: context, to: null);
     // Localizations.override reads the delegates of [context] when it is
@@ -157,9 +156,8 @@ class OffscreenRenderer({
   /// cannot be used after.
   void dispose() {
     if (_root case final root?) {
-      _root = RenderObjectToWidgetAdapter<RenderBox>(
-        container: _boundary,
-      ).attachToRenderTree(_build, root);
+      _root = RenderObjectToWidgetAdapter<RenderBox>(container: _boundary)
+          .attachToRenderTree(_build, root);
       _build
         ..buildScope(_root!)
         ..finalizeTree();
