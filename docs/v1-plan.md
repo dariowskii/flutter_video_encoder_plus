@@ -65,6 +65,25 @@ L'ABI sale una volta sola, per tutti i cambi.
   - Windows/Linux: ffmpeg di sistema;
   - Windows Media Foundation non entra nella v1: non si può compilare né testare da questo Mac.
 
+## Audio su Android (fatto)
+
+Provato sull'emulatore con la smoke (`smoke_audio_*.mp4`, controllati con ffprobe e `volumedetect`):
+
+| Caso | Esito |
+|---|---|
+| PCM → AAC in due blocchi attorno al video | audio 2,02 s, video 2,00 s, decodifica pulita, -11,9 dB |
+| 5 s di audio sotto 2 s di video | tagliato: 2,02 s |
+| 0,5 s di silenzio mono | traccia di 0,56 s, video 2,00 s |
+| Traccia configurata ma mai riempita | silenzio lungo quanto il video |
+| File AAC (copiato) | 2,02 s, -11,9 dB |
+| WAV mono (decodificato e codificato in AAC) | 2,02 s, -11,9 dB |
+| File mancante / file senza audio | `io` / `argument` |
+
+- L'audio si scrive solo fino al video già scritto, così la fine del video può tagliarlo. I pacchetti AAC che iniziano dalla fine in poi si scartano.
+- Il muxer parte quando entrambe le tracce hanno il formato; prima, i campioni si copiano in coda.
+- File: AAC copiato così com'è; gli altri formati decodificati con MediaCodec (16 bit, 1-2 canali) e codificati in AAC 128k.
+- **Limite noto:** l'encoder AAC di Android aggiunge 2048 campioni di priming (~46 ms a 44,1 kHz) e MPEG4Writer non scrive l'edit list, quindi l'audio codificato da PCM parte ~46 ms in ritardo sul video. Su Apple AVAssetWriter compensa. Il file copiato non ha il problema.
+
 ## Ordine di lavoro
 
 1. ABI v3 + `open` async + padding Android (fallback se `configure` rifiuta; forzabile nei test).

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_video_encoder_plus/flutter_video_encoder_plus.dart';
@@ -142,6 +143,137 @@ Future<List<String>> encodeSmoke() async {
       ),
     ),
   );
+
+  // Audio. Two frames a second apart, held to 2 s, under each track.
+  Future<String> twoSeconds(VideoEncoder encoder) async {
+    await encoder.addFrame(solid(width, height, 40, 40, 40), at: .zero);
+    await encoder.addFrame(
+      solid(width, height, 200, 200, 200),
+      at: const Duration(seconds: 1),
+    );
+    return await encoder.finish(end: const Duration(seconds: 2));
+  }
+
+  // [seconds] of a 440 Hz sine at 44.1 kHz, [channels] interleaved.
+  Int16List sine(double seconds, {int channels = 2}) {
+    final frames = (seconds * 44100).round();
+    final samples = Int16List(frames * channels);
+    for (var i = 0; i < frames; i++) {
+      final v = (math.sin(2 * math.pi * 440 * i / 44100) * 12000).round();
+      for (var c = 0; c < channels; c++) {
+        samples[i * channels + c] = v;
+      }
+    }
+    return samples;
+  }
+
+  // PCM to AAC, in two chunks around the video: 2 s, stereo, audible.
+  final pcm = await VideoEncoder.open(
+    path: '$folder/smoke_audio_pcm.mp4',
+    config: const EncoderConfig(
+      width: width,
+      height: height,
+      audio: AudioConfig(),
+    ),
+  );
+  final tone = sine(2);
+  await pcm.addAudio(tone.sublist(0, tone.length ~/ 2));
+  await pcm.addFrame(solid(width, height, 40, 40, 40), at: .zero);
+  await pcm.addFrame(
+    solid(width, height, 200, 200, 200),
+    at: const Duration(seconds: 1),
+  );
+  await pcm.addAudio(tone.sublist(tone.length ~/ 2));
+  final pcmPath = await pcm.finish(end: const Duration(seconds: 2));
+  paths.add(pcmPath);
+
+  // 5 s of audio under 2 s of video: cut at 2 s.
+  final long = await VideoEncoder.open(
+    path: '$folder/smoke_audio_long.mp4',
+    config: const EncoderConfig(
+      width: width,
+      height: height,
+      audio: AudioConfig(),
+    ),
+  );
+  await long.addAudio(sine(5));
+  paths.add(await twoSeconds(long));
+
+  // 0.5 s of mono silence: the audio track stays 0.5 s.
+  final short = await VideoEncoder.open(
+    path: '$folder/smoke_audio_short.mp4',
+    config: const EncoderConfig(
+      width: width,
+      height: height,
+      audio: AudioConfig(channels: 1),
+    ),
+  );
+  await short.addAudio(Int16List(22050));
+  paths.add(await twoSeconds(short));
+
+  // An audio track configured but never fed: silent, as long as the video.
+  final silent = await VideoEncoder.open(
+    path: '$folder/smoke_audio_silent.mp4',
+    config: const EncoderConfig(
+      width: width,
+      height: height,
+      audio: AudioConfig(),
+    ),
+  );
+  paths.add(await twoSeconds(silent));
+
+  // The AAC track of a file (the PCM one above), copied.
+  final copy = await VideoEncoder.open(
+    path: '$folder/smoke_audio_copy.mp4',
+    config: const EncoderConfig(width: width, height: height),
+    audioFile: pcmPath,
+  );
+  paths.add(await twoSeconds(copy));
+
+  // A 3 s mono WAV, decoded and encoded to AAC, cut at 2 s.
+  final wavPath = '$folder/smoke_source.wav';
+  final wave = sine(3, channels: 1);
+  final header = ByteData(44)
+    ..setUint32(0, 0x52494646) // RIFF
+    ..setUint32(4, 36 + wave.lengthInBytes, .little)
+    ..setUint32(8, 0x57415645) // WAVE
+    ..setUint32(12, 0x666d7420) // fmt
+    ..setUint32(16, 16, .little)
+    ..setUint16(20, 1, .little) // PCM
+    ..setUint16(22, 1, .little) // mono
+    ..setUint32(24, 44100, .little)
+    ..setUint32(28, 44100 * 2, .little)
+    ..setUint16(32, 2, .little)
+    ..setUint16(34, 16, .little)
+    ..setUint32(36, 0x64617461) // data
+    ..setUint32(40, wave.lengthInBytes, .little);
+  File(wavPath).writeAsBytesSync([
+    ...header.buffer.asUint8List(),
+    ...wave.buffer.asUint8List(),
+  ]);
+  final wav = await VideoEncoder.open(
+    path: '$folder/smoke_audio_wav.mp4',
+    config: const EncoderConfig(width: width, height: height),
+    audioFile: wavPath,
+  );
+  paths.add(await twoSeconds(wav));
+
+  // A missing file is an io error; a file without audio, an argument one.
+  for (final (source, expected) in [
+    ('$folder/nope.m4a', VideoEncoderError.io),
+    ('$folder/smoke_150.mp4', VideoEncoderError.argument),
+  ]) {
+    try {
+      await VideoEncoder.open(
+        path: '$folder/smoke_audio_bad.mp4',
+        config: const EncoderConfig(width: width, height: height),
+        audioFile: source,
+      );
+      throw StateError('$source opened');
+    } on VideoEncoderException catch (error) {
+      if (error.error != expected) throw StateError('$source: $error');
+    }
+  }
 
   // Cancel: no file left.
   final cancelled = await VideoEncoder.open(
