@@ -76,9 +76,14 @@ fvm dart run melos test
 
   Say which device or emulator you used: emulators use a software
   encoder, so results on real hardware are especially useful.
-- **The C API** (`vep.h`): if a function's signature or meaning changes,
-  bump `VEP_ABI_VERSION` there and `vepAbiVersion` in
-  `lib/src/native/bindings.dart`.
+- **The C API** (`vep.h`): if a function's signature or meaning, or
+  the layout of `vep_config`, changes, bump `VEP_ABI_VERSION` there and
+  `vepAbiVersion` in `lib/src/native/bindings.dart`, and keep the
+  `VepConfig` struct there field for field with the C one.
+- **Failure paths:** `vep_config.test_fail_frame` (through
+  `NativeVideoEncoder.open(testFailFrame:)`) makes the native encoder
+  fail when that frame is written. Use it to test what callers see
+  when the platform encoder fails; never set it outside tests.
 
 ## Code style
 

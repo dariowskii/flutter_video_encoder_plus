@@ -36,8 +36,9 @@ For Flutter widgets rendered straight to video, see
 - **Frames with their own times.** Each frame says when it starts and
   lasts until the next one, so a still picture held for 3 s is one
   frame, not 90. `finish(end: …)` holds the last frame until the end.
-- **Bounded memory.** `addFrame` copies the frame into one of a few
-  native slots and returns; it waits only when every slot is busy.
+- **Bounded memory for frames.** `addFrame` copies the frame into one
+  of a few native slots and returns; it waits only when every slot is
+  busy.
 - **H.264 and HEVC**, profile, bitrate, keyframe interval, BT.709 or
   BT.601 colour tags, MP4 or MOV.
 - **HEVC with alpha** (Apple platforms, MOV).
@@ -113,8 +114,14 @@ Future<void> main() async {
 }
 ```
 
-If anything goes wrong before `finish`, call `cancel()`: it deletes the
-partial file.
+Always end an encoder with `finish` or `cancel`. If anything goes wrong
+before `finish`, call `cancel()`: it deletes the partial file. An
+encoder left open holds native memory and keeps the isolate alive.
+
+The video starts with its first frame, which is shown from zero
+whatever its time. Frame times must increase by at least 1/90000 s.
+`open` replaces a file already at `path` only once the settings and the
+audio source are accepted.
 
 ### Settings
 
@@ -133,7 +140,9 @@ const config = EncoderConfig(
 ```
 
 `config.problems` lists what is wrong with a configuration; `open` throws
-`VideoEncoderException` with `argument` for the first one.
+`VideoEncoderException` with `argument` for the first one. Sizes go up
+to `maxVideoDimension` (16384) and bitrates up to `maxBitrate`; audio
+sample rates must be one of `aacSampleRates`.
 
 ### Audio
 
@@ -155,6 +164,10 @@ Samples follow each other without gaps, the first at time zero, and can
 be pushed before, between or after frames. Audio past the end of the
 video is dropped; shorter audio leaves the rest of the video silent. A
 track that never gets samples is silence as long as the video.
+
+`addAudio` does not wait: samples are held until the video reaches
+their time. Push audio in step with the frames; a whole song pushed
+before the first frame stays in memory until the frames catch up.
 
 From a file:
 
@@ -186,7 +199,9 @@ Frames are then **premultiplied** RGBA, which is what Flutter's
 
 ### Errors
 
-Calls throw `VideoEncoderException`, whose `error` is one of:
+Calls throw `VideoEncoderException`. Its `message` says what went
+wrong, with the platform's reason when there is one, and its `code` is
+one of:
 
 | `VideoEncoderErrorCode` | Meaning |
 |---|---|
@@ -226,6 +241,8 @@ turned by their EXIF orientation, and scaled to cover the video size
 (centred, the overflow cropped). Without `--size` the first picture sets
 it. `--codec`, `--profile`, `--bitrate`, `--keyframe-interval`,
 `--color`, `--duration` and `--backend` are there too: see `--help`.
+`--images` takes files in name order, so zero-pad the numbers
+(`frame002.png`).
 Ctrl-C stops the tool and deletes the partial file.
 
 Add `video_encoder_plus` to a project's dependencies and use `dart run`,
@@ -238,8 +255,8 @@ What has actually been run, as of December 2026:
 
 | Platform | How | What was checked |
 |---|---|---|
-| macOS 27.2, Apple silicon (Xcode 27.2) | `dart test`, 74 tests; files checked with ffprobe/ffmpeg 9.0.2 | Every encoder and audio case on both the native and the ffmpeg backend. Frame counts and timestamps, held frames, exact durations, colours after the round trip, colour tags, profile, HEVC in MOV. HEVC alpha read back with AVFoundation (native). AAC from PCM and from `.m4a`/`.wav` files: length, volume, clean decode. Cut and silent tracks. Cancel and failures leave no file; error codes. Image decoding with ImageIO and with ffmpeg (EXIF rotation, cover crop, transparency). The command line: manifest, pattern, raw stdin, Ctrl-C. |
-| iOS 27.2.1, iPhone Air (profile build) | smoke app and benchmark app; files copied off the device and checked with ffprobe/ffmpeg on the Mac | The same smoke cases as the simulator, on the hardware encoder: exact durations and held frames, colours, orientation, High and Main profiles, the 7 audio cases (exactly 2.000 s), clean decodes. The benchmark encodes H.264 at 1080×1920 and 1080×1350. The test suite does not run on the device. |
+| macOS 27.2, Apple silicon (Xcode 27.2) | `dart test`, 104 tests; files checked with ffprobe/ffmpeg 9.0.2 | Every encoder and audio case on both the native and the ffmpeg backend. Frame counts and timestamps, held frames, exact durations, colours after the round trip, colour tags, profile, HEVC in MOV. HEVC alpha read back with AVFoundation (native). AAC from PCM and from `.m4a`/`.wav` files: length, volume, clean decode. Cut and silent tracks. Cancel and failures leave no file; error codes. Image decoding with ImageIO and with ffmpeg (EXIF rotation, cover crop, transparency). The command line: manifest, pattern, raw stdin, Ctrl-C. A failure forced mid-stream, cancel racing finish, paths with dashes, colons and accents, refused opens that keep the old file. |
+| iOS 27.2.1, iPhone Air (profile build), before the 0.1.0 review fixes | smoke app and benchmark app; files copied off the device and checked with ffprobe/ffmpeg on the Mac | The same smoke cases as the simulator, on the hardware encoder: exact durations and held frames, colours, orientation, High and Main profiles, the 7 audio cases (exactly 2.000 s), clean decodes. The benchmark encodes H.264 at 1080×1920 and 1080×1350. The test suite does not run on the device. |
 | iOS 27.2 simulator (iPhone 18 Pro) | smoke app; files checked with ffprobe/ffmpeg on the Mac | The Android smoke cases except padding: durations and held frames, colours, orientation, High and Main profiles, cancel, the 7 audio cases (exactly 2.000 s: the AAC priming is compensated), audio file errors. |
 | Android 17 emulator, arm64 (software encoder) | smoke app; files pulled and checked with ffprobe/ffmpeg on the Mac | Durations and held frames, colours, orientation, Main profile, cancel, padding (1080×1350 to 1088×1360). 7 audio cases: PCM, cut, short, silent, late, AAC copy, WAV. Audio file errors. |
 | Android device | — | Not run yet: hardware encoders are untested. |
@@ -256,6 +273,14 @@ What has actually been run, as of December 2026:
 - Android has been run on the emulator only so far.
 - The ffmpeg backend and the command line have been tested on macOS
   only.
+- **Android colours on real hardware:** frames reach the encoder
+  through a GL surface, and some hardware encoders convert with their
+  own matrix whatever the BT.709 or BT.601 tag says. Checked on the
+  emulator only.
+- **Audio memory:** `addAudio` has no back-pressure (see
+  [Audio](#audio)).
+- **ffmpeg backend paths:** it reads and writes local files only;
+  URLs and other ffmpeg protocols are refused.
 - Pictures decoded by ffmpeg (the command line on Windows and Linux)
   ignore colour profiles: a Display P3 photo, such as an iPhone picture,
   comes out duller than with ImageIO, which converts it to sRGB.
@@ -274,6 +299,11 @@ Android) and bundles it as a code asset. Dart calls the C API in
 through `@Native` bindings, and the encoder reports back on a
 `NativeCallable.listener`. Each encoder has its own native queue or
 thread, so encoding runs while Dart prepares the next frame.
+
+`package:video_encoder_plus/benchmark.dart` has `NativeProbe`, which
+reports whether the native library loaded and whether a H.264 session
+of a given size can be made, and `NativeFrameBuffer`, for timing the
+copy of frames into native memory. Encoding does not need either.
 
 ## License
 

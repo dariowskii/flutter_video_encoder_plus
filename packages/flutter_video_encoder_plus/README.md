@@ -72,6 +72,9 @@ Future<String> exportCard(BuildContext context, String path) {
 }
 ```
 
+`wrapFrom` reads what it needs from `context` at once, so the export
+can outlive the screen that started it.
+
 `builder` gets the time of each frame. Animations must be functions of
 that time: tickers and `AnimationController`s do not run off screen.
 Load images first, for example with `precacheImage`, since nothing waits
@@ -87,7 +90,9 @@ for pictures that load asynchronously.
 | `isCancelled` | Asked before each frame. When it returns true, the file is deleted and `WidgetVideoCancelled` is thrown. |
 | `audioFile` | A file whose audio track goes into the video, cut at `duration`. |
 
-`size × pixelRatio` must come out even in both directions.
+`size × pixelRatio` must come out even in both directions. Parts that
+nothing paints are transparent, so they come out black unless `config`
+keeps the alpha channel (HEVC in MOV, Apple only): paint a background.
 
 ### Lower level
 
@@ -108,10 +113,10 @@ What has actually been run, as of December 2026:
 
 | Platform | How | What was checked |
 |---|---|---|
-| macOS 27.2, Apple silicon | `flutter test`, 5 tests; files checked with ffprobe | A widget animated over time becomes a video of the right length and colours. `isStatic` skips frames (3 frames built and encoded instead of 90). Cancelling deletes the file. Odd sizes are refused. |
+| macOS 27.2, Apple silicon | `flutter test`, 8 tests; files checked with ffprobe | A widget animated over time becomes a video of the right length and colours. `isStatic` skips frames (3 frames built and encoded instead of 90). Cancelling deletes the file. Odd sizes are refused. An audio file is cut at the duration. With alpha, unpainted areas stay transparent. `wrapFrom` keeps working after its widget is unmounted. |
 | Android 17 emulator, arm64 | smoke app | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
 | iOS 27.2 simulator (iPhone 18 Pro) | smoke app | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
-| iOS 27.2.1, iPhone Air (profile build) | smoke app; file copied off the device | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
+| iOS 27.2.1, iPhone Air (profile build), before the 0.1.0 review fixes | smoke app; file copied off the device | `WidgetVideo.render` at 360×640 × 3 (1080×1920), 3 s, 90 frames: length and colours checked with ffprobe/ffmpeg. |
 | Android device | — | `WidgetVideo` not run yet. |
 
 For the encoder underneath, see
