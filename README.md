@@ -65,6 +65,13 @@ fvm dart run melos analyze
 fvm dart run melos test
 ```
 
+## Contributing
+
+Fixes, tests on more devices and new features are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md). Security problems go through
+[SECURITY.md](SECURITY.md).
+
 ## Credits
 
 Inspired by

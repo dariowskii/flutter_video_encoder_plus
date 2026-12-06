@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest something the packages should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need to do?
+      description: The use case, not only the solution. What are you making, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How you imagine the API or the behaviour. Code sketches welcome.
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms that matter to you
+      multiple: true
+      options:
+        - iOS
+        - macOS
+        - Android
+        - Windows
+        - Linux
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to open a pull request for this.

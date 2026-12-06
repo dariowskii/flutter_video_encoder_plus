@@ -1,0 +1,83 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Security problems go through
+        [a private report](https://github.com/dariowskii/flutter_video_encoder_plus/security/advisories/new) instead.
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      options:
+        - video_encoder_plus
+        - flutter_video_encoder_plus
+        - video_encoder_plus command-line tool
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Package version
+      placeholder: 0.1.0, or a commit
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - iOS device
+        - iOS simulator
+        - macOS
+        - Android device
+        - Android emulator
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS version
+      placeholder: Pixel 8, Android 15 / iPhone 15, iOS 18.2 / macOS 15.3
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options:
+        - auto
+        - native
+        - ffmpeg
+        - I don't know
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Code to reproduce
+      description: The smallest program, test or widget that shows it, with the EncoderConfig you use.
+      render: dart
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error, logs, ffprobe output
+      description: The VideoEncoderException, native logs, and for a wrong file `ffprobe -v error -show_streams -show_format out.mp4`.
+      render: shell
+  - type: textarea
+    id: versions
+    attributes:
+      label: Dart and Flutter versions
+      description: Output of `flutter --version` or `dart --version`; for the ffmpeg backend also `ffmpeg -version | head -1`.
+      render: shell
