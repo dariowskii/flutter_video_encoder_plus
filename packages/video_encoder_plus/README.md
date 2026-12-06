@@ -196,6 +196,19 @@ Add `video_encoder_plus` to a project's dependencies and use `dart run`,
 or build a standalone executable with `dart build cli`. The build hook
 compiles the native library in both cases.
 
+## Tested
+
+What has actually been run, as of December 2026:
+
+| Platform | How | What was checked |
+|---|---|---|
+| macOS 27.2, Apple silicon (Xcode 27.2) | `dart test`, 74 tests; files checked with ffprobe/ffmpeg 9.0.2 | Every encoder and audio case on both the native and the ffmpeg backend. Frame counts and timestamps, held frames, exact durations, colours after the round trip, colour tags, profile, HEVC in MOV. HEVC alpha read back with AVFoundation (native). AAC from PCM and from `.m4a`/`.wav` files: length, volume, clean decode. Cut and silent tracks. Cancel and failures leave no file; error codes. Image decoding with ImageIO and with ffmpeg (EXIF rotation, cover crop, transparency). The command line: manifest, pattern, raw stdin, Ctrl-C. |
+| iOS 27.2.1, iPhone (profile build) | benchmark app | The library loads, opens H.264 sessions at 1080×1920 and 1080×1350, and encodes the benchmark's frames. The test suite does not run on the device. |
+| iOS 27.2 simulator | example app | Builds and loads the library. |
+| Android 17 emulator, arm64 (software encoder) | smoke app; files pulled and checked with ffprobe/ffmpeg on the Mac | Durations and held frames, colours, orientation, Main profile, cancel, padding (1080×1350 to 1088×1360). 7 audio cases: PCM, cut, short, silent, late, AAC copy, WAV. Audio file errors. |
+| Android device | — | Not run yet: hardware encoders are untested. |
+| Windows, Linux | — | Not run yet. The ffmpeg backend they use is tested on macOS. |
+
 ## Known limits
 
 - **Android emulator:** its software H.264 encoder silently gives
