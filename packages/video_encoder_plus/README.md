@@ -1,10 +1,12 @@
 # video_encoder_plus
 
 Encode RGBA frames to H.264 or HEVC video with the platform's own
-hardware encoder, from Dart. No FFmpeg, no method channels, no plugin
-registration: the native code is compiled by a
+hardware encoder, from Dart. No method channels, no plugin registration:
+the native code is compiled by a
 [build hook](https://dart.dev/tools/hooks) and called through FFI, so the
-package works in Flutter apps and in plain Dart programs alike.
+package works in Flutter apps and in plain Dart programs alike. Windows
+and Linux use a system `ffmpeg` instead. A command-line tool turns
+pictures or raw frames into a video.
 
 > Pre-release. Not on pub.dev yet; the API may still change before 1.0.
 
@@ -33,7 +35,13 @@ For Flutter widgets rendered straight to video, see
 | iOS 15+ | AVAssetWriter (VideoToolbox) | |
 | macOS | AVAssetWriter (VideoToolbox) | Also from `dart test` and `dart run`. |
 | Android 8.0+ (API 26) | NDK MediaCodec + MediaMuxer, frames drawn through EGL | MP4 only, no alpha. Set `minSdk = 26`. |
-| Windows, Linux | — | Planned: a system `ffmpeg` process. Today `open` throws `unsupported`. |
+| Windows, Linux | A system `ffmpeg` 5.1+ with `libx264`/`libx265` | No alpha. Not yet run on these systems: the backend is tested on macOS. |
+
+`EncoderBackend.ffmpeg` forces the ffmpeg backend anywhere. It runs the
+`ffmpeg` on the `PATH`, or the one named by the
+`VIDEO_ENCODER_PLUS_FFMPEG` environment variable; without a usable one,
+`open` throws `unsupported`. Audio files are always re-encoded to AAC
+there.
 
 ## Usage
 
@@ -152,6 +160,42 @@ Calls throw `VideoEncoderException`, whose `error` is one of:
 | `io` | A file cannot be created, written or read. |
 | `encoder` | The platform encoder failed. |
 
+## Command line
+
+```sh
+# A slideshow: each picture for its own time.
+dart run video_encoder_plus --manifest slides.json -o out.mp4
+
+# A frame sequence, scaled to cover 1080x1920, with music.
+dart run video_encoder_plus --images "frames/*.png" --fps 30 \
+    --size 1080x1920 --audio music.m4a -o out.mp4
+
+# Raw RGBA frames from another program.
+producer | dart run video_encoder_plus --raw --size 1080x1920 --fps 30 \
+    -o out.mp4
+```
+
+`slides.json` is a list of pictures and how long each one stays on
+screen, in seconds; paths are relative to the file:
+
+```json
+[
+  {"file": "title.png", "duration": 2.5},
+  {"file": "photo.jpg", "duration": 4}
+]
+```
+
+Pictures are decoded with ImageIO on macOS and with ffmpeg elsewhere,
+turned by their EXIF orientation, and scaled to cover the video size
+(centred, the overflow cropped). Without `--size` the first picture sets
+it. `--codec`, `--profile`, `--bitrate`, `--keyframe-interval`,
+`--color`, `--duration` and `--backend` are there too: see `--help`.
+Ctrl-C stops the tool and deletes the partial file.
+
+Add `video_encoder_plus` to a project's dependencies and use `dart run`,
+or build a standalone executable with `dart build cli`. The build hook
+compiles the native library in both cases.
+
 ## Known limits
 
 - **Android emulator:** its software H.264 encoder silently gives
@@ -161,8 +205,15 @@ Calls throw `VideoEncoderException`, whose `error` is one of:
   writer has no edit list for the AAC encoder's priming. Apple
   compensates for it.
 - Android has been run on the emulator only so far.
+- The ffmpeg backend and the command line have been tested on macOS
+  only.
 
 ## How it works
+
+On Windows and Linux the ffmpeg backend sends frames to ffmpeg's stdin as
+a Matroska stream of raw RGBA, each frame with its own time, so held
+frames cost nothing there either.
+
 
 `hook/build.dart` compiles `native/` with
 [`native_toolchain_c`](https://pub.dev/packages/native_toolchain_c) for

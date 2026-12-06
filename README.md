@@ -1,7 +1,7 @@
 # flutter_video_encoder_plus
 
 Encode frame sequences, and Flutter widgets, to video with the
-platform's own hardware encoders. No FFmpeg.
+platform's own hardware encoders (a system ffmpeg on Windows and Linux).
 
 > Work in progress. Nothing is published yet.
 
@@ -9,7 +9,7 @@ platform's own hardware encoders. No FFmpeg.
 
 | Package | What it is |
 |---|---|
-| [`video_encoder_plus`](packages/video_encoder_plus) | Pure Dart. The encoder: settings, timeline, frame pipeline. Native code (AVAssetWriter on iOS/macOS, MediaCodec on Android) is built by a build hook and called through FFI, so there are no Podspec, SwiftPM or Gradle files to maintain. Also usable from Dart command-line tools. |
+| [`video_encoder_plus`](packages/video_encoder_plus) | Pure Dart. The encoder: settings, timeline, frame pipeline. Native code (AVAssetWriter on iOS/macOS, MediaCodec on Android) is built by a build hook and called through FFI, so there are no Podspec, SwiftPM or Gradle files to maintain. Windows and Linux use a system ffmpeg. Includes a command-line tool. |
 | [`flutter_video_encoder_plus`](packages/flutter_video_encoder_plus) | Flutter. Renders widgets off screen, frame by frame, and feeds them to the encoder. |
 
 The design, the alternatives considered and the roadmap are in
@@ -20,6 +20,8 @@ The design, the alternatives considered and the roadmap are in
 - iOS 15+, macOS (AVFoundation).
 - Android 8.0 (API 26)+: set `minSdk = 26` in your app. Below that,
   opening an encoder fails with `unsupported`.
+- Windows, Linux: `ffmpeg` 5.1+ with `libx264`/`libx265` on the `PATH`
+  (or `VIDEO_ENCODER_PLUS_FFMPEG`).
 
 ## Development
 

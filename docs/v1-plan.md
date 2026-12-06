@@ -86,6 +86,35 @@ Provato sull'emulatore con la smoke (`smoke_audio_*.mp4`, controllati con ffprob
 - **Limite noto:** l'encoder AAC di Android aggiunge 2048 campioni di priming e MPEG4Writer non scrive l'edit list. L'audio codificato da PCM parte quindi in ritardo sul video: misurato 2050 campioni (46,5 ms) all'inizio della sinusoide, decodificando `smoke_audio_pcm.mp4`. Su Apple AVAssetWriter compensa. La copia di un file AAC esterno (con il priming nell'edit list) non è provata: il file copiato nella smoke viene da questo encoder e ha lo stesso ritardo.
 - Traccia PCM configurata e mai riempita: silenzio lungo quanto il video su entrambi i backend (su Apple AVAssetWriter altrimenti la omette; test `audio_test.dart`).
 
+## CLI e backend ffmpeg (fatto)
+
+- **Backend ffmpeg:**
+  - I frame vanno nello stdin di ffmpeg come stream Matroska (RGBA raw, `V_UNCOMPRESSED`), ognuno con il suo tempo.
+  - L'ultimo frame porta la sua durata (`BlockDuration`), quindi la fine è esatta senza ripetere il frame.
+  - Il PCM è una seconda traccia dello stesso stream, scritta solo fino al video già scritto.
+  - Un file audio si decodifica a PCM con un secondo ffmpeg, letto a richiesta.
+  - I tag colore si mettono con il filtro `setparams`: ffmpeg 9 ignora `-colorspace` e simili per questi encoder.
+- **Controlli:**
+  - ffmpeg mancante, più vecchio di 5.1 o senza `libx264`/`libx265`/`aac` dà `unsupported`;
+  - alpha dà `unsupported`;
+  - `cancel` uccide il processo e cancella il file.
+- **Build hook:** compila solo per Apple e Android, quindi Windows e Linux non hanno bisogno di un compilatore C. `vep_generic.c` è stato tolto.
+- **Prove fatte prima di scrivere il backend** (ffmpeg 9.0.2):
+  - audio dopo 600 frame 1080x1920, e traccia mai riempita: entrambi OK;
+  - ffmpeg occupa ~800 MB a 1080x1920, indipendentemente dall'audio;
+  - `-probesize` piccolo rompe l'input, quindi si usano i valori di default.
+- **Test:** `encoder_test` e `audio_test` girano ogni caso su entrambi i backend su macOS.
+- **Immagini per la CLI:**
+  - `vep_image_load` (ImageIO, orientamento EXIF, ridimensionamento "cover") su Apple;
+  - ffmpeg (PAM, premoltiplicato in Dart) altrove;
+  - `image_loader_test` confronta le due strade.
+- **CLI** (`bin/video_encoder_plus.dart`, logica in `lib/src/cli.dart`):
+  - input: `--manifest`, `--images` (cartella o pattern) e `--raw` da stdin;
+  - Ctrl-C esce con 130 e cancella il file;
+  - `dart run video_encoder_plus` e `dart build cli` provati;
+  - `cli_test` gira su entrambi i backend.
+- **Non provato:** Windows e Linux reali.
+
 ## Ordine di lavoro
 
 1. ABI v3 + `open` async + padding Android (fallback se `configure` rifiuta; forzabile nei test).
