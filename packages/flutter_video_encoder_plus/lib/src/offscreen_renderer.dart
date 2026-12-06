@@ -58,38 +58,64 @@ class OffscreenRenderer({
   /// inherited themes, localizations, text direction and media query,
   /// with the media query's pixel ratio set to [pixelRatio] (so widgets
   /// pick images for the export's resolution) and no system text
-  /// scaling. Call it while [context] is mounted.
+  /// scaling.
+  ///
+  /// Everything is read from [context] once, when this is called, so the
+  /// returned function keeps working after [context] is unmounted. Call
+  /// it while [context] is mounted.
   static Widget Function(Widget child) wrapFrom(
     BuildContext context, {
     required double pixelRatio,
   }) {
-    final media = MediaQuery.of(context)
-        .copyWith(devicePixelRatio: pixelRatio, textScaler: .noScaling);
-    final direction = Directionality.of(context);
-    return (child) => InheritedTheme.captureAll(
+    final media = MediaQuery.of(
       context,
-      Localizations.override(
-        context: context,
-        child: MediaQuery(
-          data: media,
-          child: Directionality(textDirection: direction, child: child),
-        ),
-      ),
-    );
+    ).copyWith(devicePixelRatio: pixelRatio, textScaler: .noScaling);
+    final direction = Directionality.of(context);
+    final themes = InheritedTheme.capture(from: context, to: null);
+    // Localizations.override reads the delegates of [context] when it is
+    // called: call it once here and keep what it found.
+    final localizations = Localizations.maybeLocaleOf(context) == null
+        ? null
+        : Localizations.override(context: context);
+    return (child) {
+      Widget tree = MediaQuery(
+        data: media,
+        child: Directionality(textDirection: direction, child: child),
+      );
+      if (localizations != null) {
+        tree = Localizations(
+          locale: localizations.locale,
+          delegates: localizations.delegates,
+          child: tree,
+        );
+      }
+      return themes.wrap(tree);
+    };
   }
+
+  RenderPositionedBox? _frame;
 
   void _ensureView() {
     if (_view != null) return;
+    final dispatcher = ui.PlatformDispatcher.instance;
+    // The view only carries the configuration: nothing is shown in it.
+    final flutterView =
+        dispatcher.implicitView ??
+        (dispatcher.views.isEmpty
+            ? throw StateError('OffscreenRenderer needs a FlutterView.')
+            : dispatcher.views.first);
+    final frame = RenderPositionedBox(child: _boundary);
     final view = RenderView(
-      view: ui.PlatformDispatcher.instance.implicitView!,
+      view: flutterView,
       configuration: ViewConfiguration(
         logicalConstraints: BoxConstraints.tight(size),
         devicePixelRatio: pixelRatio,
       ),
-      child: RenderPositionedBox(child: _boundary),
+      child: frame,
     );
     _pipeline.rootNode = view;
     view.prepareInitialFrame();
+    _frame = frame;
     _view = view;
   }
 
@@ -127,17 +153,25 @@ class OffscreenRenderer({
     return toImage();
   }
 
-  /// Unmounts the tree; the renderer cannot be used after.
+  /// Unmounts the tree and frees what the renderer holds; the renderer
+  /// cannot be used after.
   void dispose() {
     if (_root case final root?) {
-      _root = RenderObjectToWidgetAdapter<RenderBox>(container: _boundary)
-          .attachToRenderTree(_build, root);
+      _root = RenderObjectToWidgetAdapter<RenderBox>(
+        container: _boundary,
+      ).attachToRenderTree(_build, root);
       _build
         ..buildScope(_root!)
         ..finalizeTree();
+      _root = null;
     }
     _pipeline.rootNode = null;
     _view?.dispose();
     _view = null;
+    _frame?.dispose();
+    _frame = null;
+    _boundary.dispose();
+    _pipeline.dispose();
+    _build.focusManager.dispose();
   }
 }

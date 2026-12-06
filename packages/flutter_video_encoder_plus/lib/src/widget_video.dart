@@ -40,6 +40,10 @@ abstract final class WidgetVideo() {
   ///
   /// [audioFile] names a file whose first audio track is copied in.
   ///
+  /// Parts of the picture that nothing paints are transparent. Without
+  /// [EncoderConfig.alpha] they come out black: paint a background, or
+  /// keep the alpha channel.
+  ///
   /// Completes with [path] when the file is complete.
   static Future<String> render({
     required String path,
@@ -109,7 +113,10 @@ abstract final class WidgetVideo() {
   static Future<Uint8List> _rgba(ui.Image image) async {
     try {
       final data = await image.toByteData();
-      return data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      if (data == null) {
+        throw const VideoEncoderException(.io, 'could not read a frame back');
+      }
+      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     } finally {
       image.dispose();
     }

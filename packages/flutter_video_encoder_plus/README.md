@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://pub.dev/packages/flutter_video_encoder_plus"><img src="https://img.shields.io/pub/v/flutter_video_encoder_plus?include_prereleases&logo=dart&label=pub&style=flat-square" alt="pub"></a>
   <a href="https://github.com/dariowskii/flutter_video_encoder_plus/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/Flutter-%E2%89%A53.38-02569B?logo=flutter&style=flat-square" alt="Flutter 3.38 or later">
+  <img src="https://img.shields.io/badge/Flutter-%E2%89%A53.47-02569B?logo=flutter&style=flat-square" alt="Flutter 3.47 or later">
   <img src="https://img.shields.io/badge/Dart-%E2%89%A53.13-0175C2?logo=dart&style=flat-square" alt="Dart 3.13 or later">
   <img src="https://img.shields.io/badge/no%20plugin%20channels-FFI-ff8a3d?style=flat-square" alt="No plugin channels, FFI">
 </p>

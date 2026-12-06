@@ -176,4 +176,141 @@ void main() {
       expect(error?.code, VideoEncoderErrorCode.argument);
     });
   });
+
+  group('WidgetVideo.render with', skip: _tools ? false : 'ffmpeg missing', () {
+    testWidgets('an audio file: the track is cut at the duration', (
+      tester,
+    ) async {
+      final audio = '${folder.path}/tone.m4a';
+      final made = Process.runSync(_ffmpeg, [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=5',
+        audio,
+      ]);
+      expect(made.exitCode, 0, reason: '${made.stderr}');
+      final path = '${folder.path}/audio.mp4';
+      await tester.runAsync(
+        () => WidgetVideo.render(
+          path: path,
+          size: const Size(160, 120),
+          duration: const Duration(seconds: 2),
+          fps: 10,
+          builder: _scene,
+          audioFile: audio,
+        ),
+      );
+      final result = Process.runSync(_ffprobe, [
+        '-v',
+        'error',
+        '-select_streams',
+        'a:0',
+        '-show_entries',
+        'stream=codec_name,duration',
+        '-of',
+        'csv=p=0',
+        path,
+      ]);
+      final [codec, duration] = (result.stdout as String).trim().split(',');
+      expect(codec, 'aac');
+      expect(double.parse(duration), closeTo(2, .1));
+    });
+
+    testWidgets('alpha: what is not painted stays transparent', (tester) async {
+      final path = '${folder.path}/alpha.mov';
+      await tester.runAsync(
+        () => WidgetVideo.render(
+          path: path,
+          size: const Size(160, 120),
+          duration: const Duration(seconds: 1),
+          fps: 10,
+          config: const EncoderConfig(
+            width: 2,
+            height: 2,
+            codec: .hevc,
+            container: .mov,
+            alpha: true,
+          ),
+          // Left half opaque red, right half not painted.
+          builder: (_) => Row(
+            children: [
+              Expanded(child: Container(color: const Color(0xFFFF0000))),
+              const Expanded(child: SizedBox.expand()),
+            ],
+          ),
+        ),
+      );
+      List<int> bgra(int x, int y) {
+        final result = Process.runSync('xcrun', [
+          'swift',
+          '../video_encoder_plus/test/tool/pixel_at.swift',
+          path,
+          '$x',
+          '$y',
+        ]);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        return [
+          for (final v in (result.stdout as String).trim().split(' '))
+            int.parse(v),
+        ];
+      }
+
+      expect(bgra(40, 60)[3], greaterThan(245));
+      expect(bgra(120, 60)[3], lessThan(10));
+    }, timeout: const Timeout(Duration(minutes: 2)));
+  });
+
+  testWidgets('wrapFrom keeps working after its context is unmounted', (
+    tester,
+  ) async {
+    late Widget Function(Widget) wrap;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: .rtl,
+        child: DefaultTextStyle(
+          style: const TextStyle(color: Color(0xFF00FF00)),
+          child: Builder(
+            builder: (context) {
+              wrap = OffscreenRenderer.wrapFrom(context, pixelRatio: 2);
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox()); // unmounts the context
+    final renderer = OffscreenRenderer(
+      size: const Size(4, 4),
+      pixelRatio: 2,
+      wrap: wrap,
+    );
+    addTearDown(renderer.dispose);
+    // Paints the inherited text colour, on the side the direction starts.
+    final image = (await tester.runAsync(
+      () => renderer.render(
+        Builder(
+          builder: (context) => Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(
+              width: 2,
+              height: 4,
+              color: DefaultTextStyle.of(context).style.color,
+            ),
+          ),
+        ),
+      ),
+    ))!;
+    final width = image.width;
+    final bytes = (await tester.runAsync(image.toByteData))!;
+    image.dispose();
+    int alphaAt(int x) => bytes.getUint8((4 * 8 + x) * 4 + 3);
+    int greenAt(int x) => bytes.getUint8((4 * 8 + x) * 4 + 1);
+    expect(width, 8);
+    expect(alphaAt(1), 0); // left side empty: right to left
+    expect(alphaAt(6), 255);
+    expect(greenAt(6), 255);
+  });
 }
